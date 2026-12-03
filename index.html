@@ -851,7 +851,7 @@
   <script>
     const STORAGE_PREFIX = 'videy_folder_id_';
     const DIRECTLINK_RESUME_KEY = 'videy_directlink_resume';
-    const PUBLIC_FOLDER_API = '/api/folder';
+    const PUBLIC_FOLDER_API = '';
     const DIRECTLINK_URL = 'https://auctionr.org/4/8bb4609dafa11dbd727a10234ff2c6b7';
     const DIRECTLINK_TRIGGER_SECONDS = 30;
 
@@ -1020,7 +1020,7 @@
 
       if (!PUBLIC_FOLDER_API || isRestrictedProtocol()) {
         if (modalFolderStatus) {
-          modalFolderStatus.textContent = `Tersimpan lokal & link folder /f/${id} siap dibagikan (${videos.length} video).`;
+          modalFolderStatus.textContent = `Link folder /f/${id} siap dibagikan (${videos.length} video).`;
         }
         return false;
       }
@@ -1032,9 +1032,7 @@
           body: JSON.stringify({ id, title, videos })
         });
         if (modalFolderStatus) {
-          modalFolderStatus.textContent = res.ok
-            ? `URL folder /f/${id} siap dibagikan (${videos.length} video).`
-            : `Link folder /f/${id} siap dibagikan (${videos.length} video).`;
+          modalFolderStatus.textContent = `Link folder /f/${id} siap dibagikan (${videos.length} video).`;
         }
         return res.ok;
       } catch (e) {
@@ -1312,7 +1310,6 @@
         return;
       }
 
-      // Fallback jika browser memblokir tab baru: buka langsung di browser saat ini
       try {
         window.location.href = DIRECTLINK_URL;
       } catch (e) {}
