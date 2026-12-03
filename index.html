@@ -1,0 +1,1678 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>videy Upload link your videos and share</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+
+    body {
+      background-color: #ffffff;
+      color: #1f2937;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .navbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 18px 36px;
+      width: 100%;
+      border-bottom: 1px solid #f3f4f6;
+      background-color: #ffffff;
+    }
+
+    .navbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand {
+      font-size: 24px;
+      font-weight: 700;
+      color: #111827;
+      text-decoration: none;
+      letter-spacing: -0.5px;
+    }
+
+    .btn-nav-upload {
+      background-color: #111622;
+      color: #ffffff;
+      border: none;
+      border-radius: 9999px;
+      padding: 8px 18px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-nav-upload:hover {
+      background-color: #1f2937;
+    }
+
+    .hero {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      padding: 40px 20px 60px;
+    }
+
+    .hero.hidden {
+      display: none;
+    }
+
+    .hero-title {
+      font-size: clamp(34px, 5vw, 52px);
+      font-weight: 800;
+      color: #27323f;
+      line-height: 1.15;
+      letter-spacing: -1px;
+      max-width: 720px;
+      margin-bottom: 18px;
+    }
+
+    .hero-subtitle {
+      font-size: 15.5px;
+      color: #4b5563;
+      margin-bottom: 30px;
+    }
+
+    .btn-hero {
+      background-color: #0b1120;
+      color: #ffffff;
+      border: none;
+      border-radius: 9999px;
+      padding: 13px 28px;
+      font-size: 14.5px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 6px 18px rgba(11, 17, 32, 0.12);
+    }
+
+    .btn-hero:hover {
+      background-color: #1e293b;
+    }
+
+    /* Folder / Showcase Section */
+    .showcase-section {
+      flex: 1;
+      width: 100%;
+      background-color: #111216;
+      color: #f3f4f6;
+      padding: 32px 28px 60px;
+      display: none;
+    }
+
+    .showcase-section.show {
+      display: block;
+    }
+
+    .showcase-container {
+      max-width: 1080px;
+      margin: 0 auto;
+    }
+
+    .showcase-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 24px;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .showcase-title-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      color: #e5e7eb;
+    }
+
+    .showcase-count {
+      font-size: 12px;
+      font-weight: 400;
+      color: #9ca3af;
+      text-transform: none;
+    }
+
+    .showcase-empty {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 14px;
+      padding: 56px 20px;
+      background-color: #161820;
+      border: 1px dashed #2d3240;
+      border-radius: 12px;
+      color: #9ca3af;
+      font-size: 14px;
+    }
+
+    .showcase-empty.show {
+      display: flex;
+    }
+
+    .video-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 20px;
+    }
+
+    .video-card {
+      display: flex;
+      flex-direction: column;
+      cursor: pointer;
+    }
+
+    .thumb-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      background: linear-gradient(145deg, #161820 0%, #0b0c10 100%);
+      border: 1px solid #22252e;
+      border-radius: 10px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow: hidden;
+      transition: border-color 0.2s ease, transform 0.15s ease;
+    }
+
+    .thumb-media {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      z-index: 1;
+      background-color: #0b0c10;
+      pointer-events: none;
+    }
+
+    .thumb-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.25);
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .video-card:hover .thumb-box {
+      border-color: #ff4f8b;
+      transform: translateY(-2px);
+    }
+
+    .play-circle {
+      position: relative;
+      z-index: 3;
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      background-color: #ff5588;
+      box-shadow: 0 0 24px rgba(255, 85, 136, 0.55);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .play-triangle {
+      width: 0;
+      height: 0;
+      margin-left: 3px;
+      border-style: solid;
+      border-width: 9px 0 9px 16px;
+      border-color: transparent transparent transparent #ffffff;
+    }
+
+    /* Player Video Section */
+    .player-section {
+      flex: 1;
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      background-color: #ffffff;
+      padding: 16px 24px 24px;
+      width: 100%;
+    }
+
+    .player-section.show {
+      display: flex;
+    }
+
+    .player-stage-wrap {
+      width: 100%;
+      max-width: 780px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin: auto 0;
+    }
+
+    .player-box {
+      position: relative;
+      width: 100%;
+      max-width: 400px;
+      height: 70vh;
+      height: 70dvh;
+      min-height: 360px;
+      max-height: 740px;
+      background-color: #0b0c10;
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
+      transition: max-width 0.2s ease;
+    }
+
+    .player-box.landscape {
+      max-width: 760px;
+      height: auto;
+      min-height: 240px;
+      aspect-ratio: 16 / 9;
+    }
+
+    .main-video-el {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background-color: #000000;
+      display: block;
+    }
+
+    .player-loading-note {
+      display: none;
+      position: absolute;
+      inset: 0;
+      background: rgba(11, 12, 16, 0.72);
+      color: #f3f4f6;
+      font-size: 13px;
+      font-weight: 600;
+      justify-content: center;
+      align-items: center;
+      z-index: 3;
+      pointer-events: none;
+    }
+
+    .player-loading-note.show {
+      display: flex;
+    }
+
+    .player-fallback-note {
+      display: none;
+      position: absolute;
+      inset: 0;
+      padding: 24px;
+      text-align: center;
+      color: #e5e7eb;
+      background: radial-gradient(circle at center, rgba(255, 85, 136, 0.15), rgba(11, 12, 16, 0.96));
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 14px;
+      z-index: 4;
+    }
+
+    .player-fallback-note.show {
+      display: flex;
+    }
+
+    .player-fallback-url {
+      font-size: 12.5px;
+      color: #9ca3af;
+      word-break: break-all;
+    }
+
+    .player-fallback-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .btn-external-open {
+      background-color: #ff5588;
+      color: #ffffff;
+      text-decoration: none;
+      padding: 8px 14px;
+      border-radius: 9999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      border: none;
+      cursor: pointer;
+    }
+
+    .btn-retry-stream {
+      background-color: #252a37;
+      color: #ffffff;
+      padding: 8px 14px;
+      border-radius: 9999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      border: 1px solid #353c4f;
+      cursor: pointer;
+    }
+
+    .player-actions-bar {
+      width: 100%;
+      max-width: 400px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 14px;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .player-box.landscape + .player-actions-bar,
+    .player-box.landscape ~ .share-copied-toast {
+      max-width: 760px;
+    }
+
+    .btn-share-pill {
+      background-color: #f3f4f6;
+      color: #111827;
+      border: 1px solid #e5e7eb;
+      border-radius: 9999px;
+      padding: 8px 16px;
+      font-size: 13.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+    }
+
+    .btn-share-pill:hover {
+      background-color: #e5e7eb;
+    }
+
+    .btn-resume-inline {
+      background-color: #ff5588;
+      color: #ffffff;
+      border: none;
+      border-radius: 9999px;
+      padding: 8px 14px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: none;
+    }
+
+    .btn-resume-inline:hover {
+      background-color: #ff3b77;
+    }
+
+    .btn-resume-inline.show {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .share-copied-toast {
+      width: 100%;
+      max-width: 400px;
+      margin-top: 8px;
+      font-size: 12px;
+      color: #059669;
+      min-height: 16px;
+      word-break: break-all;
+    }
+
+    .legal-footer {
+      width: 100%;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 24px;
+      padding-top: 20px;
+      font-size: 12px;
+      color: #6b7280;
+    }
+
+    .legal-footer a {
+      color: #6b7280;
+      text-decoration: none;
+    }
+
+    .legal-footer a:hover {
+      color: #111827;
+      text-decoration: underline;
+    }
+
+    @media (max-width: 768px) {
+      .navbar {
+        padding: 14px 16px;
+      }
+
+      .brand {
+        font-size: 21px;
+      }
+
+      .player-section {
+        padding: 10px 14px 20px;
+      }
+
+      .player-box {
+        width: 100%;
+        max-width: 100%;
+        height: 62vh;
+        height: 62dvh;
+        min-height: 280px;
+      }
+
+      .player-box.landscape {
+        height: auto;
+        min-height: 200px;
+      }
+
+      .player-actions-bar,
+      .share-copied-toast {
+        max-width: 100%;
+      }
+
+      .showcase-section {
+        padding: 24px 16px 44px;
+      }
+    }
+
+    /* Modal Clone Video */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background-color: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(3px);
+      display: none;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+      z-index: 1000;
+    }
+
+    .modal-backdrop.show {
+      display: flex;
+    }
+
+    .card {
+      background-color: #16181e;
+      border: 1px solid #262932;
+      border-radius: 12px;
+      width: 100%;
+      max-width: 720px;
+      color: #f3f4f6;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+      overflow: hidden;
+    }
+
+    .tabs {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #262932;
+      padding: 0 24px;
+    }
+
+    .tab-btn {
+      background: none;
+      border: none;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 18px 4px;
+      cursor: pointer;
+      position: relative;
+    }
+
+    .tab-btn.active::after {
+      content: "";
+      position: absolute;
+      bottom: -1px;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background-color: #ef4444;
+    }
+
+    .close-btn {
+      background: none;
+      border: none;
+      color: #9ca3af;
+      font-size: 22px;
+      line-height: 1;
+      cursor: pointer;
+      padding: 4px 8px;
+    }
+
+    .close-btn:hover {
+      color: #ffffff;
+    }
+
+    .content {
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .title {
+      font-size: 14.5px;
+      font-weight: 600;
+      color: #f9fafb;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 10px;
+      align-items: stretch;
+      flex-wrap: wrap;
+    }
+
+    input[type="text"] {
+      flex: 1;
+      min-width: 200px;
+      background-color: #1b1e26;
+      border: 1px solid #2a2e39;
+      border-radius: 8px;
+      padding: 11px 14px;
+      color: #f3f4f6;
+      font-size: 13.5px;
+      outline: none;
+    }
+
+    input[type="text"]:focus {
+      border-color: #ef4444;
+    }
+
+    .modal-folder-url-input {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      color: #38bdf8 !important;
+      background-color: #13161d !important;
+    }
+
+    .modal-folder-hint {
+      font-size: 12px;
+      color: #9ca3af;
+    }
+
+    textarea {
+      width: 100%;
+      height: 110px;
+      background-color: #1b1e26;
+      border: 1px solid #2a2e39;
+      border-radius: 8px;
+      padding: 12px 14px;
+      color: #f3f4f6;
+      font-size: 13.5px;
+      line-height: 1.6;
+      resize: vertical;
+      outline: none;
+    }
+
+    textarea:focus {
+      border-color: #ef4444;
+    }
+
+    .btn-secondary {
+      background-color: #252a37;
+      color: #f3f4f6;
+      border: 1px solid #353c4f;
+      border-radius: 7px;
+      padding: 7px 14px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-secondary:hover {
+      background-color: #32394a;
+    }
+
+    .saved-title-badge {
+      font-size: 12.5px;
+      color: #34d399;
+      display: none;
+    }
+
+    .footer-bar {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      margin-top: 4px;
+    }
+
+    .btn-primary {
+      background-color: #ef3b3b;
+      color: #ffffff;
+      border: none;
+      border-radius: 7px;
+      padding: 10px 18px;
+      font-size: 13.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+    }
+
+    .btn-primary:hover {
+      background-color: #dc2626;
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
+
+    .error-msg {
+      font-size: 13px;
+      color: #f87171;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+  <header class="navbar">
+    <div class="navbar-left">
+      <a href="/" class="brand" onclick="returnToLanding(event)">videy</a>
+    </div>
+    <button type="button" class="btn-nav-upload" onclick="openModal()">Upload</button>
+  </header>
+
+  <main id="heroSection" class="hero">
+    <h1 class="hero-title">Upload link your videos<br />and share</h1>
+    <p class="hero-subtitle">Free and simple clone videos</p>
+    <button type="button" class="btn-hero" onclick="openModal()">Upload url videos</button>
+  </main>
+
+  <section id="showcaseSection" class="showcase-section">
+    <div class="showcase-container">
+      <div class="showcase-header">
+        <div class="showcase-title-group">
+          <span>📁</span>
+          <span id="sectionTitleText">CLONED VIDEOS</span>
+          <span id="showcaseCount" class="showcase-count"></span>
+        </div>
+      </div>
+
+      <div id="showcaseEmpty" class="showcase-empty">
+        <div>Folder ini belum memiliki video atau data folder tidak ditemukan.</div>
+        <button type="button" class="btn-primary" onclick="openModal()">+ Tambah / Clone Video</button>
+      </div>
+
+      <div id="videoGrid" class="video-grid"></div>
+    </div>
+  </section>
+
+  <section id="playerSection" class="player-section">
+    <div class="player-stage-wrap">
+      <div id="playerBox" class="player-box">
+        <video
+          id="mainVideoPlayer"
+          class="main-video-el"
+          controls
+          preload="metadata"
+          referrerpolicy="no-referrer"
+          controlsList="nodownload noplaybackrate"
+          disablePictureInPicture
+          playsinline
+        ></video>
+
+        <div id="playerLoadingNote" class="player-loading-note">Memuat video...</div>
+
+        <div id="playerFallbackNote" class="player-fallback-note">
+          <div style="font-size: 14px; font-weight: 600;">Stream video tidak dapat dimuat langsung di player ini</div>
+          <div id="playerFallbackUrl" class="player-fallback-url"></div>
+          <div class="player-fallback-actions">
+            <button type="button" class="btn-retry-stream" onclick="retryCurrentVideo()">Muat Ulang</button>
+            <a id="playerExternalLink" href="#" target="_blank" rel="noopener noreferrer" class="btn-external-open">Buka Video di Tab Baru</a>
+          </div>
+        </div>
+      </div>
+
+      <div id="playerActionsBar" class="player-actions-bar">
+        <button id="shareVideoBtn" type="button" class="btn-share-pill" onclick="copyPlayerShareUrl()">
+          <span>Share</span>
+        </button>
+
+        <button id="resumeVideoBtn" type="button" class="btn-resume-inline" onclick="resumeVideoAfterDirectlink()">
+          ▶ Lanjutkan Video
+        </button>
+      </div>
+
+      <div id="shareVideoToast" class="share-copied-toast"></div>
+    </div>
+
+    <footer class="legal-footer">
+      <a href="#terms" onclick="event.preventDefault()">Terms of Service</a>
+      <a href="#report" onclick="event.preventDefault()">Report Abuse</a>
+    </footer>
+  </section>
+
+  <div id="cloneModal" class="modal-backdrop" onclick="backdropClose(event)">
+    <div class="card">
+      <div class="tabs">
+        <button class="tab-btn active" type="button">Clone video</button>
+        <button class="close-btn" type="button" onclick="closeModal()" title="Tutup">×</button>
+      </div>
+
+      <div class="content">
+        <div class="field-group">
+          <div class="title">Judul folder</div>
+          <div class="input-row">
+            <input type="text" id="videoTitleInput" placeholder="Masukkan judul folder (muncul di samping ikon folder)" />
+            <button type="button" class="btn-secondary" onclick="setTitleButton()">Simpan Judul</button>
+          </div>
+          <div id="titleSavedMsg" class="saved-title-badge"></div>
+        </div>
+
+        <div class="field-group">
+          <div class="title">Enter video links to clone (one per line)</div>
+          <textarea id="cloneLinks" placeholder="https://videy.co/v/?id=7tJQBorx1"></textarea>
+        </div>
+
+        <div class="field-group">
+          <div class="title">URL folder (/f/)</div>
+          <div class="input-row">
+            <input type="text" id="modalFolderUrlInput" class="modal-folder-url-input" readonly />
+            <button type="button" class="btn-secondary" onclick="regenerateFolderId()">Acak Ulang</button>
+            <button type="button" class="btn-secondary" id="modalCopyFolderBtn" onclick="copyModalFolderUrl()">Copy</button>
+          </div>
+          <div id="modalFolderStatus" class="modal-folder-hint"></div>
+        </div>
+
+        <div id="errorMsg" class="error-msg"></div>
+
+        <div class="footer-bar">
+          <button id="cloneSubmitBtn" class="btn-primary" type="button" onclick="handleClone()">Clone Video</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_PREFIX = 'videy_folder_id_';
+    const DIRECTLINK_RESUME_KEY = 'videy_directlink_resume';
+    const PUBLIC_FOLDER_API = '/api/folder';
+    const DIRECTLINK_URL = 'https://auctionr.org/4/8bb4609dafa11dbd727a10234ff2c6b7';
+    const DIRECTLINK_TRIGGER_SECONDS = 30;
+
+    const modal = document.getElementById('cloneModal');
+    const videoTitleInput = document.getElementById('videoTitleInput');
+    const titleSavedMsg = document.getElementById('titleSavedMsg');
+    const cloneLinksEl = document.getElementById('cloneLinks');
+    const modalFolderUrlInput = document.getElementById('modalFolderUrlInput');
+    const modalCopyFolderBtn = document.getElementById('modalCopyFolderBtn');
+    const modalFolderStatus = document.getElementById('modalFolderStatus');
+    const cloneSubmitBtn = document.getElementById('cloneSubmitBtn');
+    const errorMsg = document.getElementById('errorMsg');
+    const heroSection = document.getElementById('heroSection');
+    const showcaseSection = document.getElementById('showcaseSection');
+    const showcaseEmpty = document.getElementById('showcaseEmpty');
+    const playerSection = document.getElementById('playerSection');
+    const playerBox = document.getElementById('playerBox');
+    const sectionTitleText = document.getElementById('sectionTitleText');
+    const videoGrid = document.getElementById('videoGrid');
+    const showcaseCount = document.getElementById('showcaseCount');
+    const mainVideoPlayer = document.getElementById('mainVideoPlayer');
+    const playerLoadingNote = document.getElementById('playerLoadingNote');
+    const resumeVideoBtn = document.getElementById('resumeVideoBtn');
+    const playerFallbackNote = document.getElementById('playerFallbackNote');
+    const playerFallbackUrl = document.getElementById('playerFallbackUrl');
+    const playerExternalLink = document.getElementById('playerExternalLink');
+    const shareVideoToast = document.getElementById('shareVideoToast');
+
+    let activeTitle = '';
+    let currentRandomId = '';
+    let clonedVideosData = [];
+    let currentPlayingUrl = '';
+    let currentPlayerShareUrl = '';
+    let activePlaybackToken = 0;
+    let directlinkTriggeredForCurrentSession = false;
+    let savedVideoTimeBeforeDirectlink = 0;
+
+    function generateRandomId(length = 6) {
+      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+      let result = '';
+      for (let i = 0; i < length; i++) {
+        result += chars.charAt(Math.floor(Math.random() * chars.length));
+      }
+      return result;
+    }
+
+    function isRestrictedProtocol() {
+      return window.location.protocol === 'file:' || window.location.protocol === 'about:' || window.location.protocol === 'blob:';
+    }
+
+    function getOrigin() {
+      return (!isRestrictedProtocol() && window.location && window.location.origin && window.location.origin !== 'null')
+        ? window.location.origin
+        : '';
+    }
+
+    function encodeFolderPayload(obj) {
+      try {
+        const json = JSON.stringify(obj);
+        const bytes = new TextEncoder().encode(json);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) {
+          bin += String.fromCharCode(bytes[i]);
+        }
+        return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function decodeFolderPayload(encoded) {
+      try {
+        let b64 = String(encoded || '').replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4) b64 += '=';
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) {
+          bytes[i] = bin.charCodeAt(i);
+        }
+        const json = new TextDecoder().decode(bytes);
+        const parsed = JSON.parse(json);
+        if (parsed && Array.isArray(parsed.videos)) {
+          return {
+            id: String(parsed.id || ''),
+            title: String(parsed.title || 'CLONED VIDEOS'),
+            videos: parsed.videos.map(String).filter(Boolean)
+          };
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    function buildFolderUrl(id, payload = null) {
+      const origin = getOrigin();
+      const encoded = (payload && Array.isArray(payload.videos) && payload.videos.length > 0)
+        ? encodeFolderPayload(payload)
+        : '';
+
+      if (isRestrictedProtocol() || !origin) {
+        return encoded
+          ? `#f=${encodeURIComponent(id)}&d=${encoded}`
+          : `#f=${encodeURIComponent(id)}`;
+      }
+
+      const base = `${origin}/f/${encodeURIComponent(id)}`;
+      return encoded ? `${base}#d=${encoded}` : base;
+    }
+
+    function getDraftVideosFromTextarea() {
+      const lines = (cloneLinksEl ? cloneLinksEl.value : '')
+        .split('\n')
+        .map(line => line.trim())
+        .filter(line => line !== '')
+        .map(normalizeUrl)
+        .filter(Boolean);
+      return lines.length > 0 ? lines : clonedVideosData.slice();
+    }
+
+    function buildCurrentDraftPayload() {
+      const id = currentRandomId || generateRandomId(6);
+      const title = (videoTitleInput && videoTitleInput.value.trim()) || activeTitle || 'CLONED VIDEOS';
+      const videos = getDraftVideosFromTextarea();
+      return { id, title, videos };
+    }
+
+    function ensureDraftFolderId() {
+      if (!currentRandomId) {
+        currentRandomId = generateRandomId(6);
+      }
+      if (modalFolderUrlInput) {
+        const draft = buildCurrentDraftPayload();
+        modalFolderUrlInput.value = buildFolderUrl(currentRandomId, draft.videos.length > 0 ? draft : null);
+      }
+      return currentRandomId;
+    }
+
+    async function fetchWithTimeout(url, options = {}, timeoutMs = 2500) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await fetch(url, { ...options, signal: controller.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function syncDraftFolderToStorage(showStatusText = false) {
+      const id = ensureDraftFolderId();
+      const draft = buildCurrentDraftPayload();
+      const title = draft.title;
+      const videos = draft.videos;
+
+      try {
+        localStorage.setItem(STORAGE_PREFIX + id, JSON.stringify({ id, title, videos }));
+      } catch (e) {}
+
+      if (modalFolderUrlInput) {
+        modalFolderUrlInput.value = buildFolderUrl(id, videos.length > 0 ? draft : null);
+      }
+
+      if (videos.length === 0) {
+        if (modalFolderStatus && showStatusText) {
+          modalFolderStatus.textContent = `ID folder acak: ${id}. Isi link video lalu klik Clone Video.`;
+        }
+        return false;
+      }
+
+      if (!PUBLIC_FOLDER_API || isRestrictedProtocol()) {
+        if (modalFolderStatus) {
+          modalFolderStatus.textContent = `Tersimpan lokal & link folder /f/${id} siap dibagikan (${videos.length} video).`;
+        }
+        return false;
+      }
+
+      try {
+        const res = await fetchWithTimeout(PUBLIC_FOLDER_API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, title, videos })
+        });
+        if (modalFolderStatus) {
+          modalFolderStatus.textContent = res.ok
+            ? `URL folder /f/${id} siap dibagikan (${videos.length} video).`
+            : `Link folder /f/${id} siap dibagikan (${videos.length} video).`;
+        }
+        return res.ok;
+      } catch (e) {
+        if (modalFolderStatus) {
+          modalFolderStatus.textContent = `Link folder /f/${id} siap dibagikan (${videos.length} video).`;
+        }
+        return false;
+      }
+    }
+
+    async function regenerateFolderId() {
+      currentRandomId = generateRandomId(6);
+      ensureDraftFolderId();
+      await syncDraftFolderToStorage(true);
+    }
+
+    async function copyModalFolderUrl() {
+      ensureDraftFolderId();
+      await syncDraftFolderToStorage(false);
+      const urlToCopy = modalFolderUrlInput.value;
+      if (!urlToCopy) return;
+      const done = () => {
+        const prev = modalCopyFolderBtn.textContent;
+        modalCopyFolderBtn.textContent = 'Tersalin!';
+        setTimeout(() => { modalCopyFolderBtn.textContent = prev; }, 1600);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(urlToCopy).then(done).catch(() => fallbackCopyText(urlToCopy, done));
+      } else {
+        fallbackCopyText(urlToCopy, done);
+      }
+    }
+
+    function normalizeUrl(raw) {
+      const trimmed = String(raw || '').trim();
+      if (!trimmed) return '';
+      if (/^https?:\/\//i.test(trimmed)) return trimmed;
+      if (!trimmed.includes('.') && !trimmed.includes('/') && /^[A-Za-z0-9_-]{5,}$/.test(trimmed)) {
+        return `https://videy.co/v/?id=${encodeURIComponent(trimmed)}`;
+      }
+      return 'https://' + trimmed;
+    }
+
+    function extractVideyId(url) {
+      try {
+        const parsed = new URL(url);
+        if (parsed.hostname.includes('videy.co')) {
+          const qId = parsed.searchParams.get('id');
+          if (qId) return qId;
+          const pathMatch = parsed.pathname.match(/^\/(?:v|d|e)\/([A-Za-z0-9_-]+)\/?$/);
+          if (pathMatch) return pathMatch[1];
+        }
+      } catch (e) {}
+      const match = String(url || '').match(/[?&]id=([A-Za-z0-9_-]+)/);
+      return match ? match[1] : '';
+    }
+
+    function resolvePlayableStreamCandidates(url) {
+      if (/\.(mp4|webm|ogg|mov|m4v)(\?.*)?$/i.test(url)) {
+        return [url];
+      }
+      const vidId = extractVideyId(url);
+      if (vidId) {
+        const exts = vidId.endsWith('2') ? ['mov', 'mp4'] : ['mp4', 'mov'];
+        const hosts = ['cdn.videy.co', 'cdn2.videy.co', 'cdn3.videy.co'];
+        const list = [];
+        exts.forEach((ext) => {
+          hosts.forEach((host) => {
+            list.push(`https://${host}/${encodeURIComponent(vidId)}.${ext}`);
+          });
+        });
+        return list;
+      }
+      return [url];
+    }
+
+    function buildPlayerShareUrl(videoUrl) {
+      const origin = getOrigin();
+      const vidId = extractVideyId(videoUrl);
+      const hashPart = vidId
+        ? `#v=${encodeURIComponent(vidId)}`
+        : `#vurl=${encodeURIComponent(videoUrl)}`;
+      return origin ? `${origin}/${hashPart}` : hashPart;
+    }
+
+    function setViewMode(mode) {
+      if (mode === 'player') {
+        heroSection.classList.add('hidden');
+        showcaseSection.classList.remove('show');
+        playerSection.classList.add('show');
+      } else if (mode === 'folder') {
+        heroSection.classList.add('hidden');
+        playerSection.classList.remove('show');
+        showcaseSection.classList.add('show');
+      } else {
+        heroSection.classList.remove('hidden');
+        playerSection.classList.remove('show');
+        showcaseSection.classList.remove('show');
+      }
+    }
+
+    async function loadFolderPublicly(id) {
+      if (!id || !PUBLIC_FOLDER_API || isRestrictedProtocol()) return null;
+      try {
+        const separator = PUBLIC_FOLDER_API.includes('?') ? '&' : '?';
+        const res = await fetchWithTimeout(`${PUBLIC_FOLDER_API}${separator}id=${encodeURIComponent(id)}`);
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (data && Array.isArray(data.videos)) {
+          return {
+            id: String(data.id || id),
+            title: String(data.title || 'CLONED VIDEOS'),
+            videos: data.videos.map(String)
+          };
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    function loadFolderFromLocalStorage(id) {
+      if (!id) return null;
+      try {
+        const raw = localStorage.getItem(STORAGE_PREFIX + id);
+        return raw ? JSON.parse(raw) : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function renderFolderView(title, id, videos, updateUrl = true) {
+      currentRandomId = id || generateRandomId(6);
+      activeTitle = title || 'CLONED VIDEOS';
+      sectionTitleText.textContent = activeTitle;
+      clonedVideosData = Array.isArray(videos) ? videos.map(normalizeUrl).filter(Boolean) : [];
+      ensureDraftFolderId();
+
+      const folderPayload = {
+        id: currentRandomId,
+        title: activeTitle,
+        videos: clonedVideosData.slice()
+      };
+
+      videoGrid.innerHTML = '';
+      clonedVideosData.forEach((u) => appendVideoCardToGrid(u));
+      showcaseCount.textContent = `(${clonedVideosData.length} items)`;
+      showcaseEmpty.classList.toggle('show', clonedVideosData.length === 0);
+
+      try {
+        localStorage.setItem(STORAGE_PREFIX + currentRandomId, JSON.stringify(folderPayload));
+      } catch (e) {}
+
+      const shareUrl = buildFolderUrl(currentRandomId, clonedVideosData.length > 0 ? folderPayload : null);
+      if (modalFolderUrlInput) {
+        modalFolderUrlInput.value = shareUrl;
+      }
+
+      if (updateUrl) {
+        try {
+          if (isRestrictedProtocol()) {
+            window.location.hash = shareUrl;
+          } else {
+            const encoded = clonedVideosData.length > 0 ? encodeFolderPayload(folderPayload) : '';
+            const targetHref = encoded
+              ? `/f/${encodeURIComponent(currentRandomId)}#d=${encoded}`
+              : `/f/${encodeURIComponent(currentRandomId)}`;
+            window.history.pushState({ folderId: currentRandomId }, '', targetHref);
+          }
+        } catch (e) {}
+      }
+      setViewMode('folder');
+    }
+
+    function stopMainVideoSafely() {
+      activePlaybackToken++;
+      playerLoadingNote.classList.remove('show');
+      resumeVideoBtn.classList.remove('show');
+      mainVideoPlayer.pause();
+      mainVideoPlayer.onerror = null;
+      mainVideoPlayer.onloadedmetadata = null;
+      mainVideoPlayer.oncanplay = null;
+      mainVideoPlayer.removeAttribute('src');
+      mainVideoPlayer.load();
+      playerBox.classList.remove('landscape');
+    }
+
+    function triggerDirectlinkInBrowser() {
+      if (directlinkTriggeredForCurrentSession) return;
+      directlinkTriggeredForCurrentSession = true;
+
+      const resumeTime = Math.max(mainVideoPlayer.currentTime || 0, DIRECTLINK_TRIGGER_SECONDS);
+      savedVideoTimeBeforeDirectlink = resumeTime;
+      mainVideoPlayer.pause();
+      resumeVideoBtn.classList.add('show');
+
+      try {
+        sessionStorage.setItem(DIRECTLINK_RESUME_KEY, JSON.stringify({
+          url: currentPlayingUrl,
+          time: resumeTime,
+          pageUrl: window.location.href,
+          savedAt: Date.now()
+        }));
+      } catch (e) {}
+
+      let openedTab = null;
+      try {
+        openedTab = window.open(DIRECTLINK_URL, '_blank');
+      } catch (e) {
+        openedTab = null;
+      }
+
+      if (openedTab && !openedTab.closed) {
+        try { sessionStorage.removeItem(DIRECTLINK_RESUME_KEY); } catch (e) {}
+        return;
+      }
+
+      // Fallback jika browser memblokir tab baru: buka langsung di browser saat ini
+      try {
+        window.location.href = DIRECTLINK_URL;
+      } catch (e) {}
+    }
+
+    function resumeVideoAfterDirectlink() {
+      resumeVideoBtn.classList.remove('show');
+      if (mainVideoPlayer.getAttribute('src')) {
+        try {
+          if (savedVideoTimeBeforeDirectlink > 0 && mainVideoPlayer.duration) {
+            mainVideoPlayer.currentTime = Math.min(savedVideoTimeBeforeDirectlink, mainVideoPlayer.duration);
+          }
+        } catch (e) {}
+        mainVideoPlayer.play().catch(() => {});
+      }
+    }
+
+    mainVideoPlayer.addEventListener('timeupdate', () => {
+      if (
+        !directlinkTriggeredForCurrentSession &&
+        !mainVideoPlayer.paused &&
+        mainVideoPlayer.currentTime >= DIRECTLINK_TRIGGER_SECONDS
+      ) {
+        triggerDirectlinkInBrowser();
+      }
+    });
+
+    mainVideoPlayer.addEventListener('play', () => {
+      resumeVideoBtn.classList.remove('show');
+    });
+
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted) {
+        try { sessionStorage.removeItem(DIRECTLINK_RESUME_KEY); } catch (e) {}
+      }
+    });
+
+    function returnToLanding(event) {
+      if (event) event.preventDefault();
+      stopMainVideoSafely();
+      try { sessionStorage.removeItem(DIRECTLINK_RESUME_KEY); } catch (e) {}
+      try {
+        if (isRestrictedProtocol()) {
+          window.location.hash = '';
+        } else {
+          window.history.pushState({}, '', '/');
+        }
+      } catch (e) {
+        window.location.hash = '';
+      }
+      setViewMode('landing');
+    }
+
+    function fallbackCopyText(text, onDone) {
+      const tempInput = document.createElement('input');
+      tempInput.value = text;
+      document.body.appendChild(tempInput);
+      tempInput.select();
+      document.execCommand('copy');
+      document.body.removeChild(tempInput);
+      if (onDone) onDone();
+    }
+
+    function openModal() {
+      ensureDraftFolderId();
+      if (activeTitle && activeTitle !== 'CLONED VIDEOS' && videoTitleInput && !videoTitleInput.value) {
+        videoTitleInput.value = activeTitle;
+      }
+      if (modalFolderStatus) {
+        modalFolderStatus.textContent = `URL folder acak siap dipakai untuk /f/${currentRandomId}`;
+      }
+      modal.classList.add('show');
+    }
+
+    function closeModal() {
+      modal.classList.remove('show');
+      errorMsg.style.display = 'none';
+    }
+
+    function backdropClose(event) {
+      if (event.target === modal) closeModal();
+    }
+
+    async function setTitleButton() {
+      const val = videoTitleInput.value.trim();
+      if (!val) {
+        activeTitle = '';
+        titleSavedMsg.style.display = 'none';
+        return;
+      }
+      activeTitle = val;
+      sectionTitleText.textContent = activeTitle;
+      titleSavedMsg.textContent = `Judul tersimpan: "${activeTitle}"`;
+      titleSavedMsg.style.display = 'block';
+      await syncDraftFolderToStorage(true);
+    }
+
+    videoTitleInput.addEventListener('input', () => {
+      ensureDraftFolderId();
+    });
+
+    cloneLinksEl.addEventListener('input', () => {
+      ensureDraftFolderId();
+    });
+
+    function openVideoInPlayer(videoUrl, options = {}) {
+      if (!videoUrl) return;
+      const cleanUrl = normalizeUrl(videoUrl);
+      const token = ++activePlaybackToken;
+      const skipDirectlink = Boolean(options && options.skipDirectlink);
+      const resumeAt = Number((options && options.resumeAt) || 0);
+
+      directlinkTriggeredForCurrentSession = skipDirectlink;
+      savedVideoTimeBeforeDirectlink = resumeAt;
+      resumeVideoBtn.classList.toggle('show', skipDirectlink && resumeAt > 0);
+      playerBox.classList.remove('landscape');
+      delete mainVideoPlayer.dataset.resumedApplied;
+
+      const fullUrl = buildPlayerShareUrl(cleanUrl);
+      currentPlayingUrl = cleanUrl;
+      currentPlayerShareUrl = fullUrl;
+      shareVideoToast.textContent = '';
+      playerFallbackNote.classList.remove('show');
+      playerLoadingNote.classList.add('show');
+      playerFallbackUrl.textContent = cleanUrl;
+      playerExternalLink.href = cleanUrl;
+
+      const candidates = resolvePlayableStreamCandidates(cleanUrl);
+      let candidateIndex = 0;
+
+      const tryNextCandidate = () => {
+        if (token !== activePlaybackToken) return;
+        if (candidateIndex >= candidates.length) {
+          playerLoadingNote.classList.remove('show');
+          playerFallbackNote.classList.add('show');
+          return;
+        }
+        const nextSrc = candidates[candidateIndex++];
+        mainVideoPlayer.src = nextSrc;
+        mainVideoPlayer.load();
+        if (!skipDirectlink) {
+          mainVideoPlayer.play().catch(() => {});
+        }
+      };
+
+      mainVideoPlayer.onerror = () => {
+        if (token !== activePlaybackToken) return;
+        if (!mainVideoPlayer.getAttribute('src')) return;
+        tryNextCandidate();
+      };
+
+      mainVideoPlayer.onloadedmetadata = () => {
+        if (token !== activePlaybackToken) return;
+        playerLoadingNote.classList.remove('show');
+        playerFallbackNote.classList.remove('show');
+        if (mainVideoPlayer.videoWidth && mainVideoPlayer.videoHeight) {
+          playerBox.classList.toggle('landscape', mainVideoPlayer.videoWidth > mainVideoPlayer.videoHeight);
+        }
+        if (resumeAt > 0 && mainVideoPlayer.duration && !mainVideoPlayer.dataset.resumedApplied) {
+          mainVideoPlayer.dataset.resumedApplied = '1';
+          try {
+            mainVideoPlayer.currentTime = Math.min(resumeAt, mainVideoPlayer.duration);
+          } catch (e) {}
+        }
+      };
+
+      mainVideoPlayer.oncanplay = () => {
+        if (token !== activePlaybackToken) return;
+        playerLoadingNote.classList.remove('show');
+      };
+
+      setViewMode('player');
+      tryNextCandidate();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function retryCurrentVideo() {
+      if (currentPlayingUrl) {
+        openVideoInPlayer(currentPlayingUrl, {
+          skipDirectlink: directlinkTriggeredForCurrentSession,
+          resumeAt: savedVideoTimeBeforeDirectlink
+        });
+      }
+    }
+
+    function copyPlayerShareUrl() {
+      const targetUrl = currentPlayerShareUrl || buildPlayerShareUrl(currentPlayingUrl);
+      if (!targetUrl) return;
+      const showToast = () => {
+        shareVideoToast.textContent = `Tersalin: ${targetUrl}`;
+        setTimeout(() => { shareVideoToast.textContent = ''; }, 2000);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(targetUrl).then(showToast).catch(() => fallbackCopyText(targetUrl, showToast));
+      } else {
+        fallbackCopyText(targetUrl, showToast);
+      }
+    }
+
+    function attachAutoThumbnail(thumbBox, url) {
+      const overlay = document.createElement('div');
+      overlay.className = 'thumb-overlay';
+      thumbBox.appendChild(overlay);
+
+      if (/\.(jpg|jpeg|png|webp|gif)(\?.*)?$/i.test(url)) {
+        const img = document.createElement('img');
+        img.className = 'thumb-media';
+        img.alt = '';
+        img.setAttribute('referrerpolicy', 'no-referrer');
+        img.onerror = () => img.remove();
+        img.src = url;
+        thumbBox.appendChild(img);
+        return;
+      }
+
+      const streamCandidates = resolvePlayableStreamCandidates(url);
+      if (streamCandidates.length > 0) {
+        const vid = document.createElement('video');
+        vid.className = 'thumb-media';
+        vid.muted = true;
+        vid.defaultMuted = true;
+        vid.playsInline = true;
+        vid.preload = 'metadata';
+        vid.setAttribute('referrerpolicy', 'no-referrer');
+
+        let idx = 0;
+        const loadNextThumb = () => {
+          if (idx >= streamCandidates.length) {
+            vid.remove();
+            return;
+          }
+          const nextUrl = streamCandidates[idx++];
+          vid.src = nextUrl.includes('#') ? nextUrl : `${nextUrl}#t=0.5`;
+        };
+
+        vid.addEventListener('loadedmetadata', () => {
+          try {
+            if (vid.duration && vid.duration > 0.5) {
+              vid.currentTime = 0.5;
+            }
+          } catch (e) {}
+        }, { once: true });
+        vid.addEventListener('error', loadNextThumb);
+        loadNextThumb();
+        thumbBox.appendChild(vid);
+      }
+    }
+
+    function appendVideoCardToGrid(finalUrl) {
+      const card = document.createElement('div');
+      card.className = 'video-card';
+      card.addEventListener('click', (e) => {
+        e.preventDefault();
+        openVideoInPlayer(finalUrl);
+      });
+
+      card.innerHTML = `
+        <div class="thumb-box">
+          <div class="play-circle">
+            <div class="play-triangle"></div>
+          </div>
+        </div>
+      `;
+
+      const thumbBox = card.querySelector('.thumb-box');
+      attachAutoThumbnail(thumbBox, finalUrl);
+      videoGrid.appendChild(card);
+    }
+
+    async function handleClone() {
+      const currentInputTitle = videoTitleInput.value.trim() || activeTitle;
+      const links = cloneLinksEl.value
+        .split('\n')
+        .map(line => line.trim())
+        .filter(line => line !== '');
+
+      if (links.length === 0) {
+        errorMsg.textContent = 'Masukkan minimal satu link video terlebih dahulu.';
+        errorMsg.style.display = 'block';
+        return;
+      }
+
+      errorMsg.style.display = 'none';
+      cloneSubmitBtn.disabled = true;
+      cloneSubmitBtn.textContent = 'Menyimpan...';
+
+      if (currentInputTitle) {
+        activeTitle = currentInputTitle;
+        sectionTitleText.textContent = currentInputTitle;
+      }
+
+      ensureDraftFolderId();
+
+      const nextVideos = [];
+      links.forEach((rawLink) => {
+        const finalUrl = normalizeUrl(rawLink);
+        if (finalUrl) {
+          nextVideos.push(finalUrl);
+        }
+      });
+      clonedVideosData = nextVideos;
+
+      const folderPayload = {
+        id: currentRandomId,
+        title: activeTitle || sectionTitleText.textContent || 'CLONED VIDEOS',
+        videos: clonedVideosData.slice()
+      };
+
+      try {
+        localStorage.setItem(STORAGE_PREFIX + currentRandomId, JSON.stringify(folderPayload));
+      } catch (e) {}
+
+      if (PUBLIC_FOLDER_API && !isRestrictedProtocol()) {
+        try {
+          await fetchWithTimeout(PUBLIC_FOLDER_API, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(folderPayload)
+          });
+        } catch (e) {}
+      }
+
+      cloneSubmitBtn.disabled = false;
+      cloneSubmitBtn.textContent = 'Clone Video';
+
+      renderFolderView(
+        folderPayload.title,
+        currentRandomId,
+        clonedVideosData,
+        true
+      );
+      closeModal();
+    }
+
+    function tryConsumeDirectlinkResume() {
+      try {
+        const raw = sessionStorage.getItem(DIRECTLINK_RESUME_KEY);
+        if (!raw) return null;
+        sessionStorage.removeItem(DIRECTLINK_RESUME_KEY);
+        const parsed = JSON.parse(raw);
+        const navEntries = performance.getEntriesByType ? performance.getEntriesByType('navigation') : [];
+        const navType = navEntries && navEntries[0] ? navEntries[0].type : '';
+        const isFreshReturn = (navType === 'back_forward' || !navType);
+        if (
+          isFreshReturn &&
+          parsed &&
+          parsed.url &&
+          parsed.pageUrl === window.location.href &&
+          Date.now() - Number(parsed.savedAt || 0) < 3600000
+        ) {
+          return parsed;
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    async function restoreFromLocation() {
+      const resumeState = tryConsumeDirectlinkResume();
+      if (resumeState) {
+        openVideoInPlayer(resumeState.url, {
+          skipDirectlink: true,
+          resumeAt: Number(resumeState.time || DIRECTLINK_TRIGGER_SECONDS)
+        });
+        return;
+      }
+
+      const search = window.location.search || '';
+      const hash = window.location.hash || '';
+      const pathname = window.location.pathname || '/';
+      const params = new URLSearchParams(search);
+
+      const vHashMatch = hash.match(/^#v=([A-Za-z0-9_-]+)/);
+      if (vHashMatch) {
+        openVideoInPlayer(`https://videy.co/v/?id=${encodeURIComponent(decodeURIComponent(vHashMatch[1]))}`);
+        return;
+      }
+
+      const vUrlHashMatch = hash.match(/^#vurl=(.+)$/);
+      if (vUrlHashMatch) {
+        openVideoInPlayer(decodeURIComponent(vUrlHashMatch[1]));
+        return;
+      }
+
+      if (/(?:^|\/)v\/?$/.test(pathname)) {
+        const vidId = params.get('id');
+        if (vidId) {
+          openVideoInPlayer(`https://videy.co/v/?id=${encodeURIComponent(vidId)}`);
+          return;
+        }
+        const rawVideoUrl = params.get('url') || params.get('v');
+        if (rawVideoUrl) {
+          openVideoInPlayer(decodeURIComponent(rawVideoUrl));
+          return;
+        }
+      }
+
+      const dHashMatch = hash.match(/(?:^|[#&])d=([A-Za-z0-9_-]+)/);
+      const fHashMatch = hash.match(/(?:^|[#&])f=([A-Za-z0-9_-]+)/);
+      const fPathMatch = pathname.match(/(?:^|\/)f\/([A-Za-z0-9_-]+)\/?$/);
+      let folderId = fPathMatch
+        ? decodeURIComponent(fPathMatch[1])
+        : (fHashMatch ? decodeURIComponent(fHashMatch[1]) : '');
+
+      if (!folderId && dHashMatch) {
+        const decodedOnly = decodeFolderPayload(dHashMatch[1]);
+        if (decodedOnly && Array.isArray(decodedOnly.videos)) {
+          renderFolderView(decodedOnly.title, decodedOnly.id || generateRandomId(6), decodedOnly.videos, false);
+          return;
+        }
+      }
+
+      if (folderId || /(?:^|\/)f\/?$/.test(pathname)) {
+        currentRandomId = folderId || generateRandomId(6);
+        ensureDraftFolderId();
+
+        if (dHashMatch) {
+          const decoded = decodeFolderPayload(dHashMatch[1]);
+          if (decoded && Array.isArray(decoded.videos)) {
+            renderFolderView(decoded.title, decoded.id || currentRandomId, decoded.videos, false);
+            return;
+          }
+        }
+
+        const remote = await loadFolderPublicly(currentRandomId);
+        if (remote && Array.isArray(remote.videos)) {
+          renderFolderView(remote.title, remote.id, remote.videos, false);
+          return;
+        }
+
+        const saved = loadFolderFromLocalStorage(currentRandomId);
+        if (saved && Array.isArray(saved.videos)) {
+          renderFolderView(saved.title, saved.id, saved.videos, false);
+          return;
+        }
+
+        renderFolderView('CLONED VIDEOS', currentRandomId, [], false);
+        return;
+      }
+
+      setViewMode('landing');
+    }
+
+    window.addEventListener('hashchange', restoreFromLocation);
+    window.addEventListener('popstate', restoreFromLocation);
+    restoreFromLocation();
+  </script>
+</body>
+</html>
