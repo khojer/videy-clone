@@ -964,7 +964,7 @@
       return currentRandomId;
     }
 
-    async function fetchWithTimeout(url, options = {}, timeoutMs = 2500) {
+    async function fetchWithTimeout(url, options = {}, timeoutMs = 5000) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
@@ -1011,7 +1011,9 @@
         const contentType = res.headers.get('content-type') || '';
         const savedPublic = res.ok && contentType.includes('application/json');
         if (modalFolderStatus) {
-          modalFolderStatus.textContent = `URL folder acak siap dipakai untuk /f/${id}`;
+          modalFolderStatus.textContent = savedPublic
+            ? `URL folder /f/${id} tersimpan publik (${videos.length} video).`
+            : `URL folder acak siap dipakai untuk /f/${id}`;
         }
         return savedPublic;
       } catch (e) {
