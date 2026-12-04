@@ -1891,9 +1891,50 @@
       setViewMode('landing');
     }
 
+    async function checkAndAutoRefreshUpdate() {
+      if (isRestrictedProtocol()) return;
+      try {
+        const res = await fetch(window.location.href, { cache: 'reload' });
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('text/html')) return;
+
+        const htmlText = await res.text();
+        const doc = new DOMParser().parseFromString(htmlText, 'text/html');
+
+        const getSignature = (rootDoc) => {
+          const styleEl = rootDoc.querySelector('style');
+          const scripts = Array.from(rootDoc.querySelectorAll('script'));
+          const mainScript = scripts.find((el) =>
+            (el.textContent || '').includes('DIRECTLINK_TRIGGER_SECONDS')
+          );
+          const raw = (styleEl ? styleEl.textContent : '') + '||' + (mainScript ? mainScript.textContent : '');
+          return raw.replace(/\s+/g, '');
+        };
+
+        const currentSig = getSignature(document);
+        const latestSig = getSignature(doc);
+        if (!latestSig || currentSig === latestSig) return;
+
+        let hash = 0;
+        for (let i = 0; i < latestSig.length; i++) {
+          hash = ((hash << 5) - hash + latestSig.charCodeAt(i)) | 0;
+        }
+        const sigKey = String(hash) + ':' + latestSig.length;
+
+        const guardKey = 'videy_reloaded_sig';
+        if (sessionStorage.getItem(guardKey) === sigKey) return;
+        if (modal && modal.classList.contains('show')) return;
+        if (mainVideoPlayer && !mainVideoPlayer.paused && mainVideoPlayer.currentTime > 2) return;
+
+        sessionStorage.setItem(guardKey, sigKey);
+        window.location.reload();
+      } catch (e) {}
+    }
+
     window.addEventListener('hashchange', restoreFromLocation);
     window.addEventListener('popstate', restoreFromLocation);
     restoreFromLocation();
+    setTimeout(checkAndAutoRefreshUpdate, 800);
   </script>
 
   <div class="bottom-ad-wrap" style="display: flex; justify-content: center; width: 100%; padding: 15px 0;">
