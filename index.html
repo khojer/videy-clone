@@ -735,16 +735,7 @@
       display: none;
     }
   </style>
-
-
-
-
-
-
-  
-  
 </head>
-
 <body>
 
   <header class="navbar">
@@ -868,6 +859,7 @@
 
   <script>
     const STORAGE_PREFIX = 'videy_folder_id_';
+    const USED_FOLDERS_STORAGE_KEY = 'videy_used_folder_ids';
     const DIRECTLINK_RESUME_KEY = 'videy_directlink_resume';
     const PUBLIC_FOLDER_API = '/api/folder';
     const DIRECTLINK_URL = 'https://auctionr.org/4/8bb4609dafa11dbd727a10234ff2c6b7';
@@ -899,7 +891,10 @@
     const shareVideoToast = document.getElementById('shareVideoToast');
 
     let activeTitle = '';
-    let currentRandomId = '';
+    let draftTitle = '';
+    let viewingFolderId = '';
+    let draftFolderId = '';
+    let draftPublishedToServer = false;
     let clonedVideosData = [];
     let currentPlayingUrl = '';
     let currentPlayerShareUrl = '';
@@ -914,6 +909,66 @@
         result += chars.charAt(Math.floor(Math.random() * chars.length));
       }
       return result;
+    }
+
+    function getUsedFolderIdsSet() {
+      const set = new Set();
+      try {
+        const raw = localStorage.getItem(USED_FOLDERS_STORAGE_KEY);
+        if (raw) {
+          const arr = JSON.parse(raw);
+          if (Array.isArray(arr)) {
+            arr.forEach((id) => {
+              if (id) set.add(String(id));
+            });
+          }
+        }
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith(STORAGE_PREFIX)) {
+            const storedId = key.slice(STORAGE_PREFIX.length);
+            if (storedId && storedId !== draftFolderId) {
+              const valRaw = localStorage.getItem(key);
+              if (valRaw) {
+                try {
+                  const parsed = JSON.parse(valRaw);
+                  if (parsed && Array.isArray(parsed.videos) && parsed.videos.length > 0) {
+                    set.add(storedId);
+                  }
+                } catch (e) {}
+              }
+            }
+          }
+        }
+      } catch (e) {}
+      if (viewingFolderId) set.add(viewingFolderId);
+      return set;
+    }
+
+    function isFolderIdUsed(id) {
+      if (!id) return true;
+      if (id === viewingFolderId) return true;
+      return getUsedFolderIdsSet().has(id);
+    }
+
+    function markFolderIdAsUsed(id) {
+      if (!id) return;
+      try {
+        const set = getUsedFolderIdsSet();
+        set.add(id);
+        localStorage.setItem(USED_FOLDERS_STORAGE_KEY, JSON.stringify(Array.from(set).slice(-200)));
+      } catch (e) {}
+    }
+
+    function generateUnusedFolderId(length = 6) {
+      const used = getUsedFolderIdsSet();
+      for (let attempt = 0; attempt < 30; attempt++) {
+        const candidate = generateRandomId(length);
+        if (!used.has(candidate)) {
+          return candidate;
+        }
+      }
+      return generateRandomId(length + 2);
     }
 
     function isRestrictedProtocol() {
@@ -957,29 +1012,28 @@
     }
 
     function getDraftVideosFromTextarea() {
-      const lines = (cloneLinksEl ? cloneLinksEl.value : '')
+      return (cloneLinksEl ? cloneLinksEl.value : '')
         .split('\n')
         .map((line) => parseVideoEntry(line))
         .filter(Boolean)
         .map((item) => item.stored);
-      return lines.length > 0 ? lines : clonedVideosData.slice();
-    }
-
-    function buildCurrentDraftPayload() {
-      const id = currentRandomId || generateRandomId(6);
-      const title = (videoTitleInput && videoTitleInput.value.trim()) || activeTitle || 'CLONED VIDEOS';
-      const videos = getDraftVideosFromTextarea();
-      return { id, title, videos };
     }
 
     function ensureDraftFolderId() {
-      if (!currentRandomId) {
-        currentRandomId = generateRandomId(6);
+      if (!draftFolderId || isFolderIdUsed(draftFolderId)) {
+        draftFolderId = generateUnusedFolderId(6);
       }
       if (modalFolderUrlInput) {
-        modalFolderUrlInput.value = buildFolderUrl(currentRandomId);
+        modalFolderUrlInput.value = buildFolderUrl(draftFolderId);
       }
-      return currentRandomId;
+      return draftFolderId;
+    }
+
+    function buildCurrentDraftPayload() {
+      const id = ensureDraftFolderId();
+      const title = (videoTitleInput && videoTitleInput.value.trim()) || draftTitle || 'CLONED VIDEOS';
+      const videos = getDraftVideosFromTextarea();
+      return { id, title, videos };
     }
 
     async function fetchWithTimeout(url, options = {}, timeoutMs = 5000) {
@@ -998,24 +1052,24 @@
       const title = draft.title;
       const videos = draft.videos;
 
-      try {
-        localStorage.setItem(STORAGE_PREFIX + id, JSON.stringify({ id, title, videos }));
-      } catch (e) {}
-
       if (modalFolderUrlInput) {
         modalFolderUrlInput.value = buildFolderUrl(id);
       }
 
       if (videos.length === 0) {
         if (modalFolderStatus && showStatusText) {
-          modalFolderStatus.textContent = `ID folder acak: ${id}. Isi ID video (id:judul) lalu klik Clone Video.`;
+          modalFolderStatus.textContent = `URL folder baru siap dipakai untuk /f/${id}`;
         }
         return false;
       }
 
+      try {
+        localStorage.setItem(STORAGE_PREFIX + id, JSON.stringify({ id, title, videos }));
+      } catch (e) {}
+
       if (!PUBLIC_FOLDER_API || isRestrictedProtocol()) {
         if (modalFolderStatus) {
-          modalFolderStatus.textContent = `URL folder acak siap dipakai untuk /f/${id}`;
+          modalFolderStatus.textContent = `URL folder baru siap dipakai untuk /f/${id}`;
         }
         return false;
       }
@@ -1030,27 +1084,38 @@
         const savedPublic = res.ok && contentType.includes('application/json');
         if (modalFolderStatus) {
           modalFolderStatus.textContent = savedPublic
-            ? `URL folder /f/${id} tersimpan publik (${videos.length} video).`
-            : `URL folder acak siap dipakai untuk /f/${id}`;
+            ? `URL folder baru /f/${id} tersimpan publik (${videos.length} video).`
+            : `URL folder baru siap dipakai untuk /f/${id}`;
         }
         return savedPublic;
       } catch (e) {
         if (modalFolderStatus) {
-          modalFolderStatus.textContent = `URL folder acak siap dipakai untuk /f/${id}`;
+          modalFolderStatus.textContent = `URL folder baru siap dipakai untuk /f/${id}`;
         }
         return false;
       }
     }
 
     async function regenerateFolderId() {
-      currentRandomId = generateRandomId(6);
+      draftFolderId = generateUnusedFolderId(6);
+      draftPublishedToServer = false;
       ensureDraftFolderId();
+      const existingRemote = await loadFolderPublicly(draftFolderId);
+      if (existingRemote && existingRemote.videos && existingRemote.videos.length > 0) {
+        markFolderIdAsUsed(draftFolderId);
+        draftFolderId = generateUnusedFolderId(6);
+        ensureDraftFolderId();
+      }
       await syncDraftFolderToStorage(true);
     }
 
     async function copyModalFolderUrl() {
-      ensureDraftFolderId();
-      await syncDraftFolderToStorage(false);
+      const id = ensureDraftFolderId();
+      const saved = await syncDraftFolderToStorage(false);
+      if (saved || getDraftVideosFromTextarea().length > 0) {
+        markFolderIdAsUsed(id);
+        draftPublishedToServer = true;
+      }
       const urlToCopy = modalFolderUrlInput.value;
       if (!urlToCopy) return;
       const done = () => {
@@ -1232,7 +1297,7 @@
     }
 
     function renderFolderView(title, id, videos, updateUrl = true) {
-      currentRandomId = id || generateRandomId(6);
+      viewingFolderId = id || generateUnusedFolderId(6);
       activeTitle = title || 'CLONED VIDEOS';
       sectionTitleText.textContent = activeTitle;
 
@@ -1240,10 +1305,17 @@
         ? videos.map((v) => parseVideoEntry(v)).filter(Boolean)
         : [];
       clonedVideosData = parsedItems.map((item) => item.stored);
-      ensureDraftFolderId();
+
+      if (parsedItems.length > 0 || id) {
+        markFolderIdAsUsed(viewingFolderId);
+      }
+
+      if (draftFolderId === viewingFolderId) {
+        draftFolderId = '';
+      }
 
       const folderPayload = {
-        id: currentRandomId,
+        id: viewingFolderId,
         title: activeTitle,
         videos: clonedVideosData.slice()
       };
@@ -1254,21 +1326,18 @@
       showcaseEmpty.classList.toggle('show', parsedItems.length === 0);
 
       try {
-        localStorage.setItem(STORAGE_PREFIX + currentRandomId, JSON.stringify(folderPayload));
+        localStorage.setItem(STORAGE_PREFIX + viewingFolderId, JSON.stringify(folderPayload));
       } catch (e) {}
 
-      const shareUrl = buildFolderUrl(currentRandomId);
-      if (modalFolderUrlInput) {
-        modalFolderUrlInput.value = shareUrl;
-      }
+      const shareUrl = buildFolderUrl(viewingFolderId);
 
       if (updateUrl) {
         try {
           if (isRestrictedProtocol()) {
             window.location.hash = shareUrl;
           } else {
-            const targetHref = `/f/${encodeURIComponent(currentRandomId)}`;
-            window.history.pushState({ folderId: currentRandomId }, '', targetHref);
+            const targetHref = `/f/${encodeURIComponent(viewingFolderId)}`;
+            window.history.pushState({ folderId: viewingFolderId }, '', targetHref);
           }
         } catch (e) {}
       }
@@ -1372,6 +1441,7 @@
     function returnToLanding(event) {
       if (event) event.preventDefault();
       stopMainVideoSafely();
+      viewingFolderId = '';
       try { sessionStorage.removeItem(DIRECTLINK_RESUME_KEY); } catch (e) {}
       try {
         if (isRestrictedProtocol()) {
@@ -1395,15 +1465,31 @@
       if (onDone) onDone();
     }
 
-    function openModal() {
-      ensureDraftFolderId();
-      if (activeTitle && activeTitle !== 'CLONED VIDEOS' && videoTitleInput && !videoTitleInput.value) {
-        videoTitleInput.value = activeTitle;
+    async function openModal() {
+      if (draftPublishedToServer || !draftFolderId || isFolderIdUsed(draftFolderId)) {
+        draftFolderId = '';
+        draftTitle = '';
+        draftPublishedToServer = false;
+        if (videoTitleInput) videoTitleInput.value = '';
+        if (cloneLinksEl) cloneLinksEl.value = '';
+        if (titleSavedMsg) titleSavedMsg.style.display = 'none';
       }
+
+      const id = ensureDraftFolderId();
       if (modalFolderStatus) {
-        modalFolderStatus.textContent = `URL folder acak siap dipakai untuk /f/${currentRandomId}`;
+        modalFolderStatus.textContent = `URL folder baru siap dipakai untuk /f/${id}`;
       }
       modal.classList.add('show');
+
+      const existingRemote = await loadFolderPublicly(id);
+      if (existingRemote && existingRemote.videos && existingRemote.videos.length > 0 && draftFolderId === id) {
+        markFolderIdAsUsed(id);
+        draftFolderId = generateUnusedFolderId(6);
+        ensureDraftFolderId();
+        if (modalFolderStatus) {
+          modalFolderStatus.textContent = `URL folder baru siap dipakai untuk /f/${draftFolderId}`;
+        }
+      }
     }
 
     function closeModal() {
@@ -1418,13 +1504,12 @@
     async function setTitleButton() {
       const val = videoTitleInput.value.trim();
       if (!val) {
-        activeTitle = '';
+        draftTitle = '';
         titleSavedMsg.style.display = 'none';
         return;
       }
-      activeTitle = val;
-      sectionTitleText.textContent = activeTitle;
-      titleSavedMsg.textContent = `Judul tersimpan: "${activeTitle}"`;
+      draftTitle = val;
+      titleSavedMsg.textContent = `Judul tersimpan: "${draftTitle}"`;
       titleSavedMsg.style.display = 'block';
       await syncDraftFolderToStorage(true);
     }
@@ -1634,7 +1719,7 @@
     }
 
     async function handleClone() {
-      const currentInputTitle = videoTitleInput.value.trim() || activeTitle;
+      const currentInputTitle = (videoTitleInput && videoTitleInput.value.trim()) || draftTitle || 'CLONED VIDEOS';
       const parsedEntries = cloneLinksEl.value
         .split('\n')
         .map((line) => parseVideoEntry(line))
@@ -1650,23 +1735,17 @@
       cloneSubmitBtn.disabled = true;
       cloneSubmitBtn.textContent = 'Menyimpan...';
 
-      if (currentInputTitle) {
-        activeTitle = currentInputTitle;
-        sectionTitleText.textContent = currentInputTitle;
-      }
-
-      ensureDraftFolderId();
-
-      clonedVideosData = parsedEntries.map((item) => item.stored);
+      const targetFolderId = ensureDraftFolderId();
+      const newVideos = parsedEntries.map((item) => item.stored);
 
       const folderPayload = {
-        id: currentRandomId,
-        title: activeTitle || sectionTitleText.textContent || 'CLONED VIDEOS',
-        videos: clonedVideosData.slice()
+        id: targetFolderId,
+        title: currentInputTitle,
+        videos: newVideos.slice()
       };
 
       try {
-        localStorage.setItem(STORAGE_PREFIX + currentRandomId, JSON.stringify(folderPayload));
+        localStorage.setItem(STORAGE_PREFIX + targetFolderId, JSON.stringify(folderPayload));
       } catch (e) {}
 
       if (PUBLIC_FOLDER_API && !isRestrictedProtocol()) {
@@ -1679,13 +1758,21 @@
         } catch (e) {}
       }
 
+      markFolderIdAsUsed(targetFolderId);
+      draftFolderId = '';
+      draftTitle = '';
+      draftPublishedToServer = false;
+      if (videoTitleInput) videoTitleInput.value = '';
+      if (cloneLinksEl) cloneLinksEl.value = '';
+      if (titleSavedMsg) titleSavedMsg.style.display = 'none';
+
       cloneSubmitBtn.disabled = false;
       cloneSubmitBtn.textContent = 'Clone Video';
 
       renderFolderView(
         folderPayload.title,
-        currentRandomId,
-        clonedVideosData,
+        targetFolderId,
+        newVideos,
         true
       );
       closeModal();
@@ -1760,7 +1847,7 @@
       if (!folderId && dHashMatch) {
         const decodedOnly = decodeFolderPayload(dHashMatch[1]);
         if (decodedOnly && Array.isArray(decodedOnly.videos)) {
-          renderFolderView(decodedOnly.title, decodedOnly.id || generateRandomId(6), decodedOnly.videos, false);
+          renderFolderView(decodedOnly.title, decodedOnly.id || generateUnusedFolderId(6), decodedOnly.videos, false);
           return;
         }
       }
@@ -1769,30 +1856,30 @@
         document.documentElement.classList.add('folder-mode');
         document.body.classList.add('folder-mode');
 
-        currentRandomId = folderId || generateRandomId(6);
-        ensureDraftFolderId();
+        const targetId = folderId || generateUnusedFolderId(6);
+        viewingFolderId = targetId;
 
         if (dHashMatch) {
           const decoded = decodeFolderPayload(dHashMatch[1]);
           if (decoded && Array.isArray(decoded.videos)) {
-            renderFolderView(decoded.title, decoded.id || currentRandomId, decoded.videos, false);
+            renderFolderView(decoded.title, decoded.id || targetId, decoded.videos, false);
             return;
           }
         }
 
-        const remote = await loadFolderPublicly(currentRandomId);
+        const remote = await loadFolderPublicly(targetId);
         if (remote && Array.isArray(remote.videos)) {
           renderFolderView(remote.title, remote.id, remote.videos, false);
           return;
         }
 
-        const saved = loadFolderFromLocalStorage(currentRandomId);
+        const saved = loadFolderFromLocalStorage(targetId);
         if (saved && Array.isArray(saved.videos)) {
           renderFolderView(saved.title, saved.id, saved.videos, false);
           return;
         }
 
-        renderFolderView('CLONED VIDEOS', currentRandomId, [], false);
+        renderFolderView('CLONED VIDEOS', targetId, [], false);
         return;
       }
 
