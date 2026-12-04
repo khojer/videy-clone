@@ -930,7 +930,6 @@
       return null;
     }
 
-    // URL folder pendek: https://domain.com/f/b0puE8
     function buildFolderUrl(id) {
       const origin = getOrigin();
       if (isRestrictedProtocol() || !origin) {
@@ -998,7 +997,7 @@
 
       if (!PUBLIC_FOLDER_API || isRestrictedProtocol()) {
         if (modalFolderStatus) {
-          modalFolderStatus.textContent = `Link folder /f/${id} siap dibagikan (${videos.length} video).`;
+          modalFolderStatus.textContent = `URL folder acak siap dipakai untuk /f/${id}`;
         }
         return false;
       }
@@ -1012,14 +1011,12 @@
         const contentType = res.headers.get('content-type') || '';
         const savedPublic = res.ok && contentType.includes('application/json');
         if (modalFolderStatus) {
-          modalFolderStatus.textContent = savedPublic
-            ? `Link folder /f/${id} tersimpan publik (${videos.length} video).`
-            : `Link folder /f/${id} tersimpan lokal (${videos.length} video).`;
+          modalFolderStatus.textContent = `URL folder acak siap dipakai untuk /f/${id}`;
         }
         return savedPublic;
       } catch (e) {
         if (modalFolderStatus) {
-          modalFolderStatus.textContent = `Link folder /f/${id} siap (${videos.length} video).`;
+          modalFolderStatus.textContent = `URL folder acak siap dipakai untuk /f/${id}`;
         }
         return false;
       }
@@ -1149,7 +1146,6 @@
       return [url];
     }
 
-    // URL player video: https://domain.com/v?id=oe8aNnzM1
     function buildPlayerShareUrl(videoUrl) {
       const origin = getOrigin();
       const vidId = extractVideyId(videoUrl);
