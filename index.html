@@ -21,6 +21,15 @@
       flex-direction: column;
     }
 
+    html.folder-mode,
+    body.folder-mode {
+      background-color: #111216;
+    }
+
+    body.folder-mode .bottom-ad-wrap {
+      background-color: #111216;
+    }
+
     .navbar {
       display: flex;
       justify-content: space-between;
@@ -1162,6 +1171,10 @@
     }
 
     function setViewMode(mode) {
+      const isFolder = mode === 'folder';
+      document.documentElement.classList.toggle('folder-mode', isFolder);
+      document.body.classList.toggle('folder-mode', isFolder);
+
       if (mode !== 'player') {
         stopMainVideoSafely();
       }
@@ -1275,7 +1288,6 @@
       mainVideoPlayer.pause();
       resumeVideoBtn.classList.add('show');
 
-      // Keluar dari mode fullscreen jika aktif sebelum pindah halaman
       try {
         if (document.fullscreenElement && document.exitFullscreen) {
           document.exitFullscreen().catch(() => {});
@@ -1284,7 +1296,6 @@
         }
       } catch (e) {}
 
-      // Simpan state video agar saat user kembali (Back), video bisa dilanjutkan dari detik ke-30
       try {
         sessionStorage.setItem(DIRECTLINK_RESUME_KEY, JSON.stringify({
           url: currentPlayingUrl,
@@ -1294,7 +1305,6 @@
         }));
       } catch (e) {}
 
-      // Buka directlink di 1 tab browser yang sama (tanpa membuka tab ke-2)
       window.location.assign(DIRECTLINK_URL);
     }
 
@@ -1747,6 +1757,9 @@
       }
 
       if (folderId || /(?:^|\/)f\/?$/.test(pathname)) {
+        document.documentElement.classList.add('folder-mode');
+        document.body.classList.add('folder-mode');
+
         currentRandomId = folderId || generateRandomId(6);
         ensureDraftFolderId();
 
@@ -1782,7 +1795,7 @@
     restoreFromLocation();
   </script>
 
-  <div style="display: flex; justify-content: center; width: 100%; margin: 15px 0;">
+  <div class="bottom-ad-wrap" style="display: flex; justify-content: center; width: 100%; padding: 15px 0;">
     <div style="width: 300px; height: 250px;">
       <script>
         atOptions = {
