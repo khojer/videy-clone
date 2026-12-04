@@ -851,7 +851,7 @@
   <script>
     const STORAGE_PREFIX = 'videy_folder_id_';
     const DIRECTLINK_RESUME_KEY = 'videy_directlink_resume';
-    const PUBLIC_FOLDER_API = '';
+    const PUBLIC_FOLDER_API = '/api/folder';
     const DIRECTLINK_URL = 'https://auctionr.org/4/8bb4609dafa11dbd727a10234ff2c6b7';
     const DIRECTLINK_TRIGGER_SECONDS = 30;
 
@@ -908,20 +908,6 @@
         : '';
     }
 
-    function encodeFolderPayload(obj) {
-      try {
-        const json = JSON.stringify(obj);
-        const bytes = new TextEncoder().encode(json);
-        let bin = '';
-        for (let i = 0; i < bytes.length; i++) {
-          bin += String.fromCharCode(bytes[i]);
-        }
-        return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-      } catch (e) {
-        return '';
-      }
-    }
-
     function decodeFolderPayload(encoded) {
       try {
         let b64 = String(encoded || '').replace(/-/g, '+').replace(/_/g, '/');
@@ -944,20 +930,13 @@
       return null;
     }
 
-    function buildFolderUrl(id, payload = null) {
+    // URL folder pendek: https://domain.com/f/b0puE8
+    function buildFolderUrl(id) {
       const origin = getOrigin();
-      const encoded = (payload && Array.isArray(payload.videos) && payload.videos.length > 0)
-        ? encodeFolderPayload(payload)
-        : '';
-
       if (isRestrictedProtocol() || !origin) {
-        return encoded
-          ? `#f=${encodeURIComponent(id)}&d=${encoded}`
-          : `#f=${encodeURIComponent(id)}`;
+        return `#f=${encodeURIComponent(id)}`;
       }
-
-      const base = `${origin}/f/${encodeURIComponent(id)}`;
-      return encoded ? `${base}#d=${encoded}` : base;
+      return `${origin}/f/${encodeURIComponent(id)}`;
     }
 
     function getDraftVideosFromTextarea() {
@@ -981,8 +960,7 @@
         currentRandomId = generateRandomId(6);
       }
       if (modalFolderUrlInput) {
-        const draft = buildCurrentDraftPayload();
-        modalFolderUrlInput.value = buildFolderUrl(currentRandomId, draft.videos.length > 0 ? draft : null);
+        modalFolderUrlInput.value = buildFolderUrl(currentRandomId);
       }
       return currentRandomId;
     }
@@ -1008,7 +986,7 @@
       } catch (e) {}
 
       if (modalFolderUrlInput) {
-        modalFolderUrlInput.value = buildFolderUrl(id, videos.length > 0 ? draft : null);
+        modalFolderUrlInput.value = buildFolderUrl(id);
       }
 
       if (videos.length === 0) {
@@ -1031,13 +1009,17 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id, title, videos })
         });
+        const contentType = res.headers.get('content-type') || '';
+        const savedPublic = res.ok && contentType.includes('application/json');
         if (modalFolderStatus) {
-          modalFolderStatus.textContent = `Link folder /f/${id} siap dibagikan (${videos.length} video).`;
+          modalFolderStatus.textContent = savedPublic
+            ? `Link folder /f/${id} tersimpan publik (${videos.length} video).`
+            : `Link folder /f/${id} tersimpan lokal (${videos.length} video).`;
         }
-        return res.ok;
+        return savedPublic;
       } catch (e) {
         if (modalFolderStatus) {
-          modalFolderStatus.textContent = `Link folder /f/${id} siap dibagikan (${videos.length} video).`;
+          modalFolderStatus.textContent = `Link folder /f/${id} siap (${videos.length} video).`;
         }
         return false;
       }
@@ -1167,16 +1149,24 @@
       return [url];
     }
 
+    // URL player video: https://domain.com/v?id=oe8aNnzM1
     function buildPlayerShareUrl(videoUrl) {
       const origin = getOrigin();
       const vidId = extractVideyId(videoUrl);
-      const hashPart = vidId
-        ? `#v=${encodeURIComponent(vidId)}`
-        : `#vurl=${encodeURIComponent(videoUrl)}`;
-      return origin ? `${origin}/${hashPart}` : hashPart;
+      if (isRestrictedProtocol() || !origin) {
+        return vidId
+          ? `#v=${encodeURIComponent(vidId)}`
+          : `#vurl=${encodeURIComponent(videoUrl)}`;
+      }
+      return vidId
+        ? `${origin}/v?id=${encodeURIComponent(vidId)}`
+        : `${origin}/v?url=${encodeURIComponent(videoUrl)}`;
     }
 
     function setViewMode(mode) {
+      if (mode !== 'player') {
+        stopMainVideoSafely();
+      }
       if (mode === 'player') {
         heroSection.classList.add('hidden');
         showcaseSection.classList.remove('show');
@@ -1197,7 +1187,8 @@
       try {
         const separator = PUBLIC_FOLDER_API.includes('?') ? '&' : '?';
         const res = await fetchWithTimeout(`${PUBLIC_FOLDER_API}${separator}id=${encodeURIComponent(id)}`);
-        if (!res.ok) return null;
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('application/json')) return null;
         const data = await res.json();
         if (data && Array.isArray(data.videos)) {
           return {
@@ -1246,7 +1237,7 @@
         localStorage.setItem(STORAGE_PREFIX + currentRandomId, JSON.stringify(folderPayload));
       } catch (e) {}
 
-      const shareUrl = buildFolderUrl(currentRandomId, clonedVideosData.length > 0 ? folderPayload : null);
+      const shareUrl = buildFolderUrl(currentRandomId);
       if (modalFolderUrlInput) {
         modalFolderUrlInput.value = shareUrl;
       }
@@ -1256,10 +1247,7 @@
           if (isRestrictedProtocol()) {
             window.location.hash = shareUrl;
           } else {
-            const encoded = clonedVideosData.length > 0 ? encodeFolderPayload(folderPayload) : '';
-            const targetHref = encoded
-              ? `/f/${encodeURIComponent(currentRandomId)}#d=${encoded}`
-              : `/f/${encodeURIComponent(currentRandomId)}`;
+            const targetHref = `/f/${encodeURIComponent(currentRandomId)}`;
             window.history.pushState({ folderId: currentRandomId }, '', targetHref);
           }
         } catch (e) {}
@@ -1421,6 +1409,7 @@
       const token = ++activePlaybackToken;
       const skipDirectlink = Boolean(options && options.skipDirectlink);
       const resumeAt = Number((options && options.resumeAt) || 0);
+      const updateUrl = options.updateUrl !== false;
 
       directlinkTriggeredForCurrentSession = skipDirectlink;
       savedVideoTimeBeforeDirectlink = resumeAt;
@@ -1432,6 +1421,24 @@
 
       const fullUrl = buildPlayerShareUrl(cleanUrl);
       currentPlayerShareUrl = fullUrl;
+
+      if (updateUrl) {
+        try {
+          if (isRestrictedProtocol()) {
+            window.location.hash = fullUrl;
+          } else {
+            const vidId = extractVideyId(cleanUrl);
+            const targetPath = vidId
+              ? `/v?id=${encodeURIComponent(vidId)}`
+              : `/v?url=${encodeURIComponent(cleanUrl)}`;
+            const currentPathWithQuery = window.location.pathname + window.location.search;
+            if (currentPathWithQuery !== targetPath) {
+              window.history.pushState({ videoUrl: cleanUrl }, '', targetPath);
+            }
+          }
+        } catch (e) {}
+      }
+
       shareVideoToast.textContent = '';
       playerFallbackNote.classList.remove('show');
       playerLoadingNote.classList.add('show');
@@ -1491,7 +1498,8 @@
       if (currentPlayingUrl) {
         openVideoInPlayer(currentPlayingUrl, {
           skipDirectlink: directlinkTriggeredForCurrentSession,
-          resumeAt: savedVideoTimeBeforeDirectlink
+          resumeAt: savedVideoTimeBeforeDirectlink,
+          updateUrl: false
         });
       }
     }
@@ -1676,7 +1684,8 @@
       if (resumeState) {
         openVideoInPlayer(resumeState.url, {
           skipDirectlink: true,
-          resumeAt: Number(resumeState.time || DIRECTLINK_TRIGGER_SECONDS)
+          resumeAt: Number(resumeState.time || DIRECTLINK_TRIGGER_SECONDS),
+          updateUrl: false
         });
         return;
       }
@@ -1688,25 +1697,25 @@
 
       const vHashMatch = hash.match(/^#v=([A-Za-z0-9_-]+)/);
       if (vHashMatch) {
-        openVideoInPlayer(`https://videy.co/v/?id=${encodeURIComponent(decodeURIComponent(vHashMatch[1]))}`);
+        openVideoInPlayer(`https://videy.co/v/?id=${encodeURIComponent(decodeURIComponent(vHashMatch[1]))}`, { updateUrl: false });
         return;
       }
 
       const vUrlHashMatch = hash.match(/^#vurl=(.+)$/);
       if (vUrlHashMatch) {
-        openVideoInPlayer(decodeURIComponent(vUrlHashMatch[1]));
+        openVideoInPlayer(decodeURIComponent(vUrlHashMatch[1]), { updateUrl: false });
         return;
       }
 
       if (/(?:^|\/)v\/?$/.test(pathname)) {
         const vidId = params.get('id');
         if (vidId) {
-          openVideoInPlayer(`https://videy.co/v/?id=${encodeURIComponent(vidId)}`);
+          openVideoInPlayer(`https://videy.co/v/?id=${encodeURIComponent(vidId)}`, { updateUrl: false });
           return;
         }
         const rawVideoUrl = params.get('url') || params.get('v');
         if (rawVideoUrl) {
-          openVideoInPlayer(decodeURIComponent(rawVideoUrl));
+          openVideoInPlayer(rawVideoUrl, { updateUrl: false });
           return;
         }
       }
