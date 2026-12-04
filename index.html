@@ -1275,6 +1275,16 @@
       mainVideoPlayer.pause();
       resumeVideoBtn.classList.add('show');
 
+      // Keluar dari mode fullscreen jika aktif sebelum pindah halaman
+      try {
+        if (document.fullscreenElement && document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        } else if (typeof mainVideoPlayer.webkitExitFullscreen === 'function') {
+          mainVideoPlayer.webkitExitFullscreen();
+        }
+      } catch (e) {}
+
+      // Simpan state video agar saat user kembali (Back), video bisa dilanjutkan dari detik ke-30
       try {
         sessionStorage.setItem(DIRECTLINK_RESUME_KEY, JSON.stringify({
           url: currentPlayingUrl,
@@ -1284,21 +1294,8 @@
         }));
       } catch (e) {}
 
-      let openedTab = null;
-      try {
-        openedTab = window.open(DIRECTLINK_URL, '_blank');
-      } catch (e) {
-        openedTab = null;
-      }
-
-      if (openedTab && !openedTab.closed) {
-        try { sessionStorage.removeItem(DIRECTLINK_RESUME_KEY); } catch (e) {}
-        return;
-      }
-
-      try {
-        window.location.href = DIRECTLINK_URL;
-      } catch (e) {}
+      // Buka directlink di 1 tab browser yang sama (tanpa membuka tab ke-2)
+      window.location.assign(DIRECTLINK_URL);
     }
 
     function resumeVideoAfterDirectlink() {
@@ -1306,6 +1303,7 @@
       if (mainVideoPlayer.getAttribute('src')) {
         try {
           if (savedVideoTimeBeforeDirectlink > 0 && mainVideoPlayer.duration) {
+            mainVideoPlayer.dataset.resumedApplied = '1';
             mainVideoPlayer.currentTime = Math.min(savedVideoTimeBeforeDirectlink, mainVideoPlayer.duration);
           }
         } catch (e) {}
@@ -1325,11 +1323,30 @@
 
     mainVideoPlayer.addEventListener('play', () => {
       resumeVideoBtn.classList.remove('show');
+      if (
+        directlinkTriggeredForCurrentSession &&
+        savedVideoTimeBeforeDirectlink > 0 &&
+        !mainVideoPlayer.dataset.resumedApplied &&
+        mainVideoPlayer.duration
+      ) {
+        mainVideoPlayer.dataset.resumedApplied = '1';
+        try {
+          mainVideoPlayer.currentTime = Math.min(savedVideoTimeBeforeDirectlink, mainVideoPlayer.duration);
+        } catch (e) {}
+      }
     });
 
     window.addEventListener('pageshow', (event) => {
       if (event.persisted) {
         try { sessionStorage.removeItem(DIRECTLINK_RESUME_KEY); } catch (e) {}
+        if (directlinkTriggeredForCurrentSession && savedVideoTimeBeforeDirectlink > 0) {
+          resumeVideoBtn.classList.add('show');
+          try {
+            if (mainVideoPlayer.duration && mainVideoPlayer.currentTime < savedVideoTimeBeforeDirectlink) {
+              mainVideoPlayer.currentTime = Math.min(savedVideoTimeBeforeDirectlink, mainVideoPlayer.duration);
+            }
+          } catch (e) {}
+        }
       }
     });
 
@@ -1661,11 +1678,7 @@
         if (!raw) return null;
         sessionStorage.removeItem(DIRECTLINK_RESUME_KEY);
         const parsed = JSON.parse(raw);
-        const navEntries = performance.getEntriesByType ? performance.getEntriesByType('navigation') : [];
-        const navType = navEntries && navEntries[0] ? navEntries[0].type : '';
-        const isFreshReturn = (navType === 'back_forward' || !navType);
         if (
-          isFreshReturn &&
           parsed &&
           parsed.url &&
           parsed.pageUrl === window.location.href &&
@@ -1769,25 +1782,20 @@
     restoreFromLocation();
   </script>
 
-
-
-<div style="display: flex; justify-content: center; width: 100%; margin: 15px 0;">
-  <div style="width: 300px; height: 250px;">
-    <script>
-      atOptions = {
-        'key' : '20ddec52a2353b4549257ae997c79757',
-        'format' : 'iframe',
-        'height' : 250,
-        'width' : 300,
-        'params' : {}
-      };
-    </script>
-    <script data-cfasync="false" src="https://carwheelcn.com/22/20ddec52a2353b4549257ae997c79757"></script>
+  <div style="display: flex; justify-content: center; width: 100%; margin: 15px 0;">
+    <div style="width: 300px; height: 250px;">
+      <script>
+        atOptions = {
+          'key' : '20ddec52a2353b4549257ae997c79757',
+          'format' : 'iframe',
+          'height' : 250,
+          'width' : 300,
+          'params' : {}
+        };
+      </script>
+      <script data-cfasync="false" src="https://carwheelcn.com/22/20ddec52a2353b4549257ae997c79757"></script>
+    </div>
   </div>
-</div>
 
-
-  
 </body>
-
 </html>
