@@ -1420,7 +1420,7 @@
       };
 
       videoGrid.innerHTML = '';
-      parsedItems.forEach((item) => appendVideoCardToGrid(item));
+      parsedItems.forEach((item, index) => appendVideoCardToGrid(item, index));
       showcaseCount.textContent = `(${parsedItems.length} items)`;
       showcaseEmpty.classList.toggle('show', parsedItems.length === 0);
 
@@ -1744,7 +1744,7 @@
       }
     }
 
-    function attachAutoThumbnail(thumbBox, url) {
+    function attachAutoThumbnail(thumbBox, url, cardIndex = 0) {
       const overlay = document.createElement('div');
       overlay.className = 'thumb-overlay';
       thumbBox.appendChild(overlay);
@@ -1766,34 +1766,104 @@
         vid.className = 'thumb-media';
         vid.muted = true;
         vid.defaultMuted = true;
+        vid.volume = 0;
         vid.playsInline = true;
-        vid.preload = 'metadata';
+        vid.setAttribute('muted', '');
+        vid.setAttribute('playsinline', '');
+        vid.setAttribute('webkit-playsinline', '');
+        vid.preload = 'auto';
         vid.setAttribute('referrerpolicy', 'no-referrer');
+        thumbBox.appendChild(vid);
 
         let idx = 0;
+        let started = false;
+        let framePainted = false;
+        let seekAttempted = false;
+        let fallbackPaintTimer = null;
+
+        const paintVisibleFrame = () => {
+          if (framePainted) return;
+          framePainted = true;
+          if (fallbackPaintTimer) {
+            clearTimeout(fallbackPaintTimer);
+            fallbackPaintTimer = null;
+          }
+          try {
+            const p = vid.play();
+            if (p && typeof p.then === 'function') {
+              p.then(() => {
+                vid.pause();
+              }).catch(() => {});
+            } else {
+              vid.pause();
+            }
+          } catch (e) {}
+        };
+
         const loadNextThumb = () => {
+          if (fallbackPaintTimer) {
+            clearTimeout(fallbackPaintTimer);
+            fallbackPaintTimer = null;
+          }
           if (idx >= streamCandidates.length) {
             vid.remove();
             return;
           }
+          framePainted = false;
+          seekAttempted = false;
           const nextUrl = streamCandidates[idx++];
-          vid.src = nextUrl.includes('#') ? nextUrl : `${nextUrl}#t=0.5`;
+          vid.src = nextUrl;
+          vid.load();
         };
 
         vid.addEventListener('loadedmetadata', () => {
+          if (seekAttempted) return;
+          seekAttempted = true;
           try {
-            if (vid.duration && vid.duration > 0.5) {
-              vid.currentTime = 0.5;
+            if (isFinite(vid.duration) && vid.duration > 0.3) {
+              const targetTime = Math.min(1, Math.max(0.2, vid.duration * 0.1));
+              vid.currentTime = targetTime;
             }
           } catch (e) {}
-        }, { once: true });
+        });
+
+        vid.addEventListener('seeked', paintVisibleFrame);
+
+        vid.addEventListener('loadeddata', () => {
+          if (!fallbackPaintTimer && !framePainted) {
+            fallbackPaintTimer = setTimeout(paintVisibleFrame, 500);
+          }
+        });
+
+        vid.addEventListener('playing', () => {
+          if (framePainted) {
+            vid.pause();
+          }
+        });
+
         vid.addEventListener('error', loadNextThumb);
-        loadNextThumb();
-        thumbBox.appendChild(vid);
+
+        const startLoading = () => {
+          if (started) return;
+          started = true;
+          loadNextThumb();
+        };
+
+        if (cardIndex < 8 || typeof IntersectionObserver === 'undefined') {
+          startLoading();
+        } else {
+          const observer = new IntersectionObserver((entries) => {
+            if (entries.some((entry) => entry.isIntersecting)) {
+              observer.disconnect();
+              startLoading();
+            }
+          }, { rootMargin: '250px' });
+          requestAnimationFrame(() => observer.observe(thumbBox));
+        }
       }
     }
 
-    function appendVideoCardToGrid(item) {
+    function appendVideoCardToGrid(item, index = 0) {
       const entry = parseVideoEntry(item);
       if (!entry) return;
 
@@ -1813,7 +1883,7 @@
       `;
 
       const thumbBox = card.querySelector('.thumb-box');
-      attachAutoThumbnail(thumbBox, entry.url);
+      attachAutoThumbnail(thumbBox, entry.url, index);
 
       if (entry.title) {
         const titleEl = document.createElement('div');
@@ -2066,6 +2136,10 @@
       <script data-cfasync="false" src="https://carwheelcn.com/22/20ddec52a2353b4549257ae997c79757"></script>
     </div>
   </div>
+
+
+
+
 
 
 </body>
