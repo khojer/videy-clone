@@ -932,7 +932,7 @@
     const PUBLIC_FOLDER_API = '/api/folder';
     const DIRECTLINK_URL = 'https://auctionr.org/4/8bb4609dafa11dbd727a10234ff2c6b7';
     const DIRECTLINK_TRIGGER_SECONDS = 30;
-    const THUMB_MAX_CONCURRENT = 3;
+    const THUMB_MAX_CONCURRENT = 2;
 
     const modal = document.getElementById('cloneModal');
     const videoTitleInput = document.getElementById('videoTitleInput');
@@ -978,13 +978,23 @@
     let thumbActiveCount = 0;
     const thumbPendingQueue = [];
 
+    function runAfterPageReady(fn) {
+      if (document.readyState === 'complete') {
+        fn();
+      } else {
+        window.addEventListener('load', fn, { once: true });
+      }
+    }
+
     function resetThumbQueue() {
       thumbQueueEpoch++;
       thumbPendingQueue.length = 0;
       thumbActiveCount = 0;
-      document.querySelectorAll('video.thumb-media').forEach((v) => {
+      document.querySelectorAll('video.thumb-media-pomf').forEach((v) => {
+        v.onloadedmetadata = null;
         v.onloadeddata = null;
         v.oncanplay = null;
+        v.onseeked = null;
         v.onerror = null;
         try {
           v.pause();
@@ -1389,7 +1399,8 @@
       return { url, title: titlePart, stored };
     }
 
-    function resolvePlayableStreamCandidates(url) {
+    function resolvePlayableStreamCandidates(url, options = {}) {
+      const includePomfFallback = options.includePomfFallback !== false;
       const pomfInfo = extractPomf2Info(url);
       if (pomfInfo) {
         rememberPomfMapping(pomfInfo);
@@ -1400,7 +1411,6 @@
       }
       const vidId = extractVideyId(url);
       if (vidId) {
-        const rememberedPomf = getRememberedPomfUrl(vidId);
         const exts = vidId.endsWith('2') ? ['mov', 'mp4'] : ['mp4', 'mov'];
         const hosts = ['cdn.videy.co', 'cdn2.videy.co', 'cdn3.videy.co'];
         const list = [];
@@ -1408,14 +1418,14 @@
           if (u && !list.includes(u)) list.push(u);
         };
 
-        if (rememberedPomf) {
-          add(rememberedPomf);
-        } else if (isLikelyPomfId(vidId)) {
-          add(`https://pomf2.lain.la/f/${encodeURIComponent(vidId)}.mp4`);
+        if (includePomfFallback) {
+          const rememberedPomf = getRememberedPomfUrl(vidId);
+          if (rememberedPomf) {
+            add(rememberedPomf);
+          } else if (isLikelyPomfId(vidId)) {
+            add(`https://pomf2.lain.la/f/${encodeURIComponent(vidId)}.mp4`);
+          }
         }
-
-        add(`https://${hosts[0]}/${encodeURIComponent(vidId)}.${exts[0]}`);
-        add(`https://pomf2.lain.la/f/${encodeURIComponent(vidId)}.mp4`);
 
         exts.forEach((ext) => {
           hosts.forEach((host) => {
@@ -1423,9 +1433,11 @@
           });
         });
 
-        ['mov', 'webm'].forEach((ext) => {
-          add(`https://pomf2.lain.la/f/${encodeURIComponent(vidId)}.${ext}`);
-        });
+        if (includePomfFallback) {
+          ['mp4', 'mov', 'webm'].forEach((ext) => {
+            add(`https://pomf2.lain.la/f/${encodeURIComponent(vidId)}.${ext}`);
+          });
+        }
 
         return list;
       }
@@ -1786,7 +1798,7 @@
       playerExternalLink.href = cleanUrl;
       if (playerSlowExternalLink) playerSlowExternalLink.href = cleanUrl;
 
-      const candidates = resolvePlayableStreamCandidates(cleanUrl);
+      const candidates = resolvePlayableStreamCandidates(cleanUrl, { includePomfFallback: true });
       let candidateIndex = 0;
 
       const hideLoadingOverlay = () => {
@@ -1915,25 +1927,7 @@
       }
     }
 
-    function attachAutoThumbnail(thumbBox, url, cardIndex = 0) {
-      const overlay = document.createElement('div');
-      overlay.className = 'thumb-overlay';
-      thumbBox.appendChild(overlay);
-
-      if (/\.(jpg|jpeg|png|webp|gif)(\?.*)?$/i.test(url)) {
-        const img = document.createElement('img');
-        img.className = 'thumb-media';
-        img.alt = '';
-        img.setAttribute('referrerpolicy', 'no-referrer');
-        img.onerror = () => img.remove();
-        img.src = url;
-        thumbBox.insertBefore(img, overlay);
-        return;
-      }
-
-      const streamCandidates = resolvePlayableStreamCandidates(url);
-      if (streamCandidates.length === 0) return;
-
+    function attachPomfThumbnail(thumbBox, overlay, pomfUrl, cardIndex = 0) {
       const epoch = thumbQueueEpoch;
       let queued = false;
 
@@ -1951,7 +1945,7 @@
           thumbBox.classList.add('is-loading');
 
           const vid = document.createElement('video');
-          vid.className = 'thumb-media';
+          vid.className = 'thumb-media thumb-media-pomf';
           vid.muted = true;
           vid.defaultMuted = true;
           vid.volume = 0;
@@ -1963,21 +1957,27 @@
           vid.setAttribute('referrerpolicy', 'no-referrer');
           thumbBox.insertBefore(vid, overlay);
 
-          let idx = 0;
           let finished = false;
-          let capturing = false;
-          let candidateTimer = null;
+          let captureStarted = false;
+          let loadTimeout = null;
+          let fallbackCaptureTimer = null;
 
           const clearTimers = () => {
-            if (candidateTimer) {
-              clearTimeout(candidateTimer);
-              candidateTimer = null;
+            if (loadTimeout) {
+              clearTimeout(loadTimeout);
+              loadTimeout = null;
+            }
+            if (fallbackCaptureTimer) {
+              clearTimeout(fallbackCaptureTimer);
+              fallbackCaptureTimer = null;
             }
           };
 
           const stopAndRemoveVideo = () => {
+            vid.onloadedmetadata = null;
             vid.onloadeddata = null;
             vid.oncanplay = null;
+            vid.onseeked = null;
             vid.onerror = null;
             try {
               vid.pause();
@@ -2019,83 +2019,173 @@
             if (finished) return;
             finished = true;
             clearTimers();
+            try { vid.pause(); } catch (e) {}
             drawFrameToCanvas();
             stopAndRemoveVideo();
             thumbBox.classList.remove('is-loading');
             release();
           };
 
-          const loadNextThumb = () => {
+          const failCapture = () => {
             if (finished) return;
+            finished = true;
             clearTimers();
-            capturing = false;
-            if (epoch !== thumbQueueEpoch || !thumbBox.isConnected || idx >= streamCandidates.length) {
-              finished = true;
-              stopAndRemoveVideo();
-              thumbBox.classList.remove('is-loading');
-              release();
-              return;
-            }
-            const nextUrl = streamCandidates[idx++];
-            vid.src = nextUrl;
-            vid.load();
-            candidateTimer = setTimeout(() => {
-              if (!finished) {
-                if (vid.readyState >= 2 && drawFrameToCanvas()) {
-                  finishCapture();
-                } else {
-                  loadNextThumb();
-                }
-              }
-            }, 12000);
+            stopAndRemoveVideo();
+            thumbBox.classList.remove('is-loading');
+            release();
           };
 
-          const handleFrameReady = () => {
-            if (finished || capturing || epoch !== thumbQueueEpoch) return;
+          const capturePresentedFrame = () => {
+            if (finished || captureStarted || epoch !== thumbQueueEpoch) return;
             if (!vid.videoWidth || !vid.videoHeight || vid.readyState < 2) return;
-            capturing = true;
-            clearTimers();
+            captureStarted = true;
 
-            const isAppleMobile = /\b(iPad|iPhone|iPod)\b/i.test(navigator.userAgent || '');
-            if (isAppleMobile) {
+            if (typeof vid.requestVideoFrameCallback === 'function') {
+              fallbackCaptureTimer = setTimeout(finishCapture, 800);
+              try {
+                vid.requestVideoFrameCallback(() => {
+                  if (!finished && epoch === thumbQueueEpoch) {
+                    finishCapture();
+                  }
+                });
+              } catch (e) {}
               try {
                 const p = vid.play();
-                if (p && typeof p.then === 'function') {
-                  p.then(() => {
-                    try { vid.pause(); } catch (e) {}
-                    requestAnimationFrame(() => requestAnimationFrame(finishCapture));
-                  }).catch(() => {
-                    requestAnimationFrame(finishCapture);
+                if (p && typeof p.catch === 'function') {
+                  p.catch(() => {
+                    if (!finished && epoch === thumbQueueEpoch) {
+                      setTimeout(finishCapture, 120);
+                    }
                   });
-                  return;
                 }
               } catch (e) {}
+              return;
             }
 
-            requestAnimationFrame(() => requestAnimationFrame(finishCapture));
+            try {
+              const p = vid.play();
+              if (p && typeof p.then === 'function') {
+                p.then(() => {
+                  setTimeout(finishCapture, 150);
+                }).catch(() => {
+                  setTimeout(finishCapture, 150);
+                });
+              } else {
+                setTimeout(finishCapture, 150);
+              }
+            } catch (e) {
+              setTimeout(finishCapture, 150);
+            }
           };
 
-          vid.onloadeddata = handleFrameReady;
-          vid.oncanplay = handleFrameReady;
-          vid.onerror = () => {
+          vid.onloadedmetadata = () => {
             if (finished || epoch !== thumbQueueEpoch) return;
-            loadNextThumb();
+            try {
+              if (isFinite(vid.duration) && vid.duration > 0.6) {
+                vid.currentTime = Math.min(0.4, vid.duration * 0.1);
+              }
+            } catch (e) {}
           };
 
-          loadNextThumb();
+          vid.onseeked = () => {
+            if (finished || epoch !== thumbQueueEpoch) return;
+            capturePresentedFrame();
+          };
+
+          vid.oncanplay = () => {
+            if (finished || epoch !== thumbQueueEpoch) return;
+            if (!isFinite(vid.duration) || vid.duration <= 0.6 || vid.currentTime > 0) {
+              capturePresentedFrame();
+            } else {
+              fallbackCaptureTimer = setTimeout(capturePresentedFrame, 700);
+            }
+          };
+
+          vid.onerror = failCapture;
+
+          loadTimeout = setTimeout(() => {
+            if (!finished) {
+              if (vid.readyState >= 2 && vid.videoWidth > 0) {
+                finishCapture();
+              } else {
+                failCapture();
+              }
+            }
+          }, 15000);
+
+          vid.src = pomfUrl;
+          vid.load();
         }, priority);
       };
 
-      if (cardIndex < 6 || typeof IntersectionObserver === 'undefined') {
-        scheduleTask(false);
-      } else {
-        const observer = new IntersectionObserver((entries) => {
-          if (entries.some((entry) => entry.isIntersecting)) {
-            observer.disconnect();
-            scheduleTask(true);
+      runAfterPageReady(() => {
+        if (epoch !== thumbQueueEpoch || !thumbBox.isConnected) return;
+        if (cardIndex < 4 || typeof IntersectionObserver === 'undefined') {
+          scheduleTask(false);
+        } else {
+          const observer = new IntersectionObserver((entries) => {
+            if (entries.some((entry) => entry.isIntersecting)) {
+              observer.disconnect();
+              scheduleTask(true);
+            }
+          }, { rootMargin: '300px' });
+          requestAnimationFrame(() => observer.observe(thumbBox));
+        }
+      });
+    }
+
+    function attachAutoThumbnail(thumbBox, url, cardIndex = 0) {
+      const overlay = document.createElement('div');
+      overlay.className = 'thumb-overlay';
+      thumbBox.appendChild(overlay);
+
+      if (/\.(jpg|jpeg|png|webp|gif)(\?.*)?$/i.test(url)) {
+        const img = document.createElement('img');
+        img.className = 'thumb-media';
+        img.alt = '';
+        img.setAttribute('referrerpolicy', 'no-referrer');
+        img.onerror = () => img.remove();
+        img.src = url;
+        thumbBox.insertBefore(img, overlay);
+        return;
+      }
+
+      const pomfInfo = extractPomf2Info(url);
+      if (pomfInfo) {
+        attachPomfThumbnail(thumbBox, overlay, pomfInfo.url, cardIndex);
+        return;
+      }
+
+      const streamCandidates = resolvePlayableStreamCandidates(url, { includePomfFallback: false });
+      if (streamCandidates.length > 0) {
+        const vid = document.createElement('video');
+        vid.className = 'thumb-media';
+        vid.muted = true;
+        vid.defaultMuted = true;
+        vid.playsInline = true;
+        vid.preload = 'metadata';
+        vid.setAttribute('referrerpolicy', 'no-referrer');
+
+        let idx = 0;
+        const loadNextThumb = () => {
+          if (idx >= streamCandidates.length) {
+            vid.remove();
+            return;
           }
-        }, { rootMargin: '300px' });
-        requestAnimationFrame(() => observer.observe(thumbBox));
+          const nextUrl = streamCandidates[idx++];
+          vid.src = nextUrl.includes('#') ? nextUrl : `${nextUrl}#t=0.5`;
+        };
+
+        vid.addEventListener('loadedmetadata', () => {
+          try {
+            if (vid.duration && vid.duration > 0.5) {
+              vid.currentTime = 0.5;
+            }
+          } catch (e) {}
+        }, { once: true });
+        vid.addEventListener('error', loadNextThumb);
+        loadNextThumb();
+        thumbBox.insertBefore(vid, overlay);
       }
     }
 
