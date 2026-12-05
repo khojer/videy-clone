@@ -227,6 +227,23 @@
       transition: border-color 0.2s ease, transform 0.15s ease;
     }
 
+    .thumb-box.is-loading::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.06) 50%, rgba(255,255,255,0) 100%);
+      transform: translateX(-100%);
+      animation: thumbShimmer 1.2s infinite;
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    @keyframes thumbShimmer {
+      100% {
+        transform: translateX(100%);
+      }
+    }
+
     .thumb-media {
       position: absolute;
       inset: 0;
@@ -355,17 +372,36 @@
       display: none;
       position: absolute;
       inset: 0;
+      padding: 20px;
+      text-align: center;
       background: rgba(11, 12, 16, 0.72);
       color: #f3f4f6;
       font-size: 13px;
       font-weight: 600;
+      flex-direction: column;
       justify-content: center;
       align-items: center;
+      gap: 12px;
       z-index: 3;
       pointer-events: none;
     }
 
     .player-loading-note.show {
+      display: flex;
+    }
+
+    .player-loading-note.slow {
+      pointer-events: auto;
+    }
+
+    .player-slow-actions {
+      display: none;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .player-loading-note.slow .player-slow-actions {
       display: flex;
     }
 
@@ -802,14 +838,20 @@
           id="mainVideoPlayer"
           class="main-video-el"
           controls
-          preload="metadata"
+          preload="auto"
           referrerpolicy="no-referrer"
           controlsList="nodownload noplaybackrate"
           disablePictureInPicture
           playsinline
         ></video>
 
-        <div id="playerLoadingNote" class="player-loading-note">Memuat video...</div>
+        <div id="playerLoadingNote" class="player-loading-note">
+          <div id="playerLoadingText">Memuat video...</div>
+          <div class="player-slow-actions">
+            <button type="button" class="btn-retry-stream" onclick="retryCurrentVideo()">Muat Ulang</button>
+            <a id="playerSlowExternalLink" href="#" target="_blank" rel="noopener noreferrer" class="btn-external-open">Buka Video di Tab Baru</a>
+          </div>
+        </div>
 
         <div id="playerFallbackNote" class="player-fallback-note">
           <div style="font-size: 14px; font-weight: 600;">Stream video tidak dapat dimuat langsung di player ini</div>
@@ -859,8 +901,8 @@
 
         <div class="field-group">
           <div class="title">Masukkan ID atau URL video &amp; judul (satu per baris)</div>
-          <div class="field-hint">Format: <code>id:judul</code> atau <code></code> (bisa juga cukup ID <code>oe8aNnzM1</code> atau URL <code></code>).</div>
-          <textarea id="cloneLinks" placeholder="oe8aNnzM1:Judul&#10;"></textarea>
+          <div class="field-hint">Format: <code>id:judul</code> atau <code>https://pomf2.lain.la/f/agolj4od.mp4:Judul</code> (bisa juga cukup ID <code>oe8aNnzM1</code> atau URL <code>https://pomf2.lain.la/f/agolj4od.mp4</code>).</div>
+          <textarea id="cloneLinks" placeholder="oe8aNnzM1:Judul video pertama&#10;https://pomf2.lain.la/f/agolj4od.mp4:Judul video kedua"></textarea>
         </div>
 
         <div class="field-group">
@@ -890,6 +932,7 @@
     const PUBLIC_FOLDER_API = '/api/folder';
     const DIRECTLINK_URL = 'https://auctionr.org/4/8bb4609dafa11dbd727a10234ff2c6b7';
     const DIRECTLINK_TRIGGER_SECONDS = 30;
+    const THUMB_MAX_CONCURRENT = 3;
 
     const modal = document.getElementById('cloneModal');
     const videoTitleInput = document.getElementById('videoTitleInput');
@@ -910,6 +953,8 @@
     const showcaseCount = document.getElementById('showcaseCount');
     const mainVideoPlayer = document.getElementById('mainVideoPlayer');
     const playerLoadingNote = document.getElementById('playerLoadingNote');
+    const playerLoadingText = document.getElementById('playerLoadingText');
+    const playerSlowExternalLink = document.getElementById('playerSlowExternalLink');
     const resumeVideoBtn = document.getElementById('resumeVideoBtn');
     const playerFallbackNote = document.getElementById('playerFallbackNote');
     const playerFallbackUrl = document.getElementById('playerFallbackUrl');
@@ -925,8 +970,58 @@
     let currentPlayingUrl = '';
     let currentPlayerShareUrl = '';
     let activePlaybackToken = 0;
+    let playerCandidateTimer = null;
     let directlinkTriggeredForCurrentSession = false;
     let savedVideoTimeBeforeDirectlink = 0;
+
+    let thumbQueueEpoch = 0;
+    let thumbActiveCount = 0;
+    const thumbPendingQueue = [];
+
+    function resetThumbQueue() {
+      thumbQueueEpoch++;
+      thumbPendingQueue.length = 0;
+      thumbActiveCount = 0;
+      document.querySelectorAll('video.thumb-media').forEach((v) => {
+        v.onloadeddata = null;
+        v.oncanplay = null;
+        v.onerror = null;
+        try {
+          v.pause();
+          v.removeAttribute('src');
+          v.load();
+          v.remove();
+        } catch (e) {}
+      });
+    }
+
+    function drainThumbQueue() {
+      while (thumbActiveCount < THUMB_MAX_CONCURRENT && thumbPendingQueue.length > 0) {
+        const nextTask = thumbPendingQueue.shift();
+        thumbActiveCount++;
+        let released = false;
+        const release = () => {
+          if (released) return;
+          released = true;
+          thumbActiveCount = Math.max(0, thumbActiveCount - 1);
+          drainThumbQueue();
+        };
+        try {
+          nextTask(release);
+        } catch (e) {
+          release();
+        }
+      }
+    }
+
+    function enqueueThumbTask(taskFn, priority = false) {
+      if (priority) {
+        thumbPendingQueue.unshift(taskFn);
+      } else {
+        thumbPendingQueue.push(taskFn);
+      }
+      drainThumbQueue();
+    }
 
     function generateRandomId(length = 6) {
       const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -1205,6 +1300,10 @@
       }
     }
 
+    function isLikelyPomfId(id) {
+      return /^[a-z0-9]{6,8}$/.test(String(id || ''));
+    }
+
     function extractVideyId(url) {
       try {
         const parsed = new URL(url);
@@ -1223,7 +1322,7 @@
       const pomfInfo = extractPomf2Info(url);
       if (pomfInfo) {
         rememberPomfMapping(pomfInfo);
-        return pomfInfo.id;
+        return pomfInfo.ext === 'mp4' ? pomfInfo.id : pomfInfo.filename;
       }
       return extractVideyId(url);
     }
@@ -1305,26 +1404,29 @@
         const exts = vidId.endsWith('2') ? ['mov', 'mp4'] : ['mp4', 'mov'];
         const hosts = ['cdn.videy.co', 'cdn2.videy.co', 'cdn3.videy.co'];
         const list = [];
+        const add = (u) => {
+          if (u && !list.includes(u)) list.push(u);
+        };
+
         if (rememberedPomf) {
-          list.push(rememberedPomf);
+          add(rememberedPomf);
+        } else if (isLikelyPomfId(vidId)) {
+          add(`https://pomf2.lain.la/f/${encodeURIComponent(vidId)}.mp4`);
         }
-        list.push(`https://${hosts[0]}/${encodeURIComponent(vidId)}.${exts[0]}`);
-        if (!rememberedPomf) {
-          list.push(`https://pomf2.lain.la/f/${encodeURIComponent(vidId)}.mp4`);
-        }
+
+        add(`https://${hosts[0]}/${encodeURIComponent(vidId)}.${exts[0]}`);
+        add(`https://pomf2.lain.la/f/${encodeURIComponent(vidId)}.mp4`);
+
         exts.forEach((ext) => {
           hosts.forEach((host) => {
-            const candidate = `https://${host}/${encodeURIComponent(vidId)}.${ext}`;
-            if (!list.includes(candidate)) {
-              list.push(candidate);
-            }
+            add(`https://${host}/${encodeURIComponent(vidId)}.${ext}`);
           });
         });
-        if (!rememberedPomf) {
-          ['mov', 'webm'].forEach((ext) => {
-            list.push(`https://pomf2.lain.la/f/${encodeURIComponent(vidId)}.${ext}`);
-          });
-        }
+
+        ['mov', 'webm'].forEach((ext) => {
+          add(`https://pomf2.lain.la/f/${encodeURIComponent(vidId)}.${ext}`);
+        });
+
         return list;
       }
       return [url];
@@ -1348,6 +1450,9 @@
       document.documentElement.classList.toggle('folder-mode', isFolder);
       document.body.classList.toggle('folder-mode', isFolder);
 
+      if (!isFolder) {
+        resetThumbQueue();
+      }
       if (mode !== 'player') {
         stopMainVideoSafely();
       }
@@ -1396,6 +1501,8 @@
     }
 
     function renderFolderView(title, id, videos, updateUrl = true) {
+      resetThumbQueue();
+
       viewingFolderId = id || generateUnusedFolderId(6);
       activeTitle = title || 'CLONED VIDEOS';
       sectionTitleText.textContent = activeTitle;
@@ -1419,6 +1526,8 @@
         videos: clonedVideosData.slice()
       };
 
+      setViewMode('folder');
+
       videoGrid.innerHTML = '';
       parsedItems.forEach((item, index) => appendVideoCardToGrid(item, index));
       showcaseCount.textContent = `(${parsedItems.length} items)`;
@@ -1440,17 +1549,27 @@
           }
         } catch (e) {}
       }
-      setViewMode('folder');
+    }
+
+    function clearPlayerCandidateTimer() {
+      if (playerCandidateTimer) {
+        clearTimeout(playerCandidateTimer);
+        playerCandidateTimer = null;
+      }
     }
 
     function stopMainVideoSafely() {
       activePlaybackToken++;
-      playerLoadingNote.classList.remove('show');
+      clearPlayerCandidateTimer();
+      playerLoadingNote.classList.remove('show', 'slow');
+      if (playerLoadingText) playerLoadingText.textContent = 'Memuat video...';
       resumeVideoBtn.classList.remove('show');
       mainVideoPlayer.pause();
       mainVideoPlayer.onerror = null;
       mainVideoPlayer.onloadedmetadata = null;
+      mainVideoPlayer.onloadeddata = null;
       mainVideoPlayer.oncanplay = null;
+      mainVideoPlayer.onplaying = null;
       mainVideoPlayer.removeAttribute('src');
       mainVideoPlayer.load();
       playerBox.classList.remove('landscape');
@@ -1629,6 +1748,7 @@
       const resumeAt = Number((options && options.resumeAt) || 0);
       const updateUrl = options.updateUrl !== false;
 
+      clearPlayerCandidateTimer();
       directlinkTriggeredForCurrentSession = skipDirectlink;
       savedVideoTimeBeforeDirectlink = resumeAt;
       resumeVideoBtn.classList.toggle('show', skipDirectlink && resumeAt > 0);
@@ -1659,23 +1779,60 @@
 
       shareVideoToast.textContent = '';
       playerFallbackNote.classList.remove('show');
+      playerLoadingNote.classList.remove('slow');
       playerLoadingNote.classList.add('show');
+      if (playerLoadingText) playerLoadingText.textContent = 'Memuat video...';
       playerFallbackUrl.textContent = cleanUrl;
       playerExternalLink.href = cleanUrl;
+      if (playerSlowExternalLink) playerSlowExternalLink.href = cleanUrl;
 
       const candidates = resolvePlayableStreamCandidates(cleanUrl);
       let candidateIndex = 0;
 
+      const hideLoadingOverlay = () => {
+        clearPlayerCandidateTimer();
+        playerLoadingNote.classList.remove('show', 'slow');
+        playerFallbackNote.classList.remove('show');
+      };
+
+      const armSlowOrTimeoutTimer = (currentSrc) => {
+        clearPlayerCandidateTimer();
+        playerCandidateTimer = setTimeout(() => {
+          if (token !== activePlaybackToken) return;
+          if (mainVideoPlayer.readyState >= 2) {
+            hideLoadingOverlay();
+            return;
+          }
+          if (candidateIndex < candidates.length) {
+            tryNextCandidate();
+          } else {
+            if (playerLoadingText) {
+              playerLoadingText.textContent = 'Server video agak lambat, masih mencoba memuat...';
+            }
+            if (playerSlowExternalLink) playerSlowExternalLink.href = currentSrc || cleanUrl;
+            playerLoadingNote.classList.add('slow');
+          }
+        }, 8000);
+      };
+
       const tryNextCandidate = () => {
         if (token !== activePlaybackToken) return;
+        clearPlayerCandidateTimer();
         if (candidateIndex >= candidates.length) {
-          playerLoadingNote.classList.remove('show');
+          playerLoadingNote.classList.remove('show', 'slow');
           playerFallbackNote.classList.add('show');
           return;
         }
         const nextSrc = candidates[candidateIndex++];
+        playerLoadingNote.classList.remove('slow');
+        if (playerLoadingText) playerLoadingText.textContent = 'Memuat video...';
+        if (playerSlowExternalLink) playerSlowExternalLink.href = nextSrc;
+        playerExternalLink.href = nextSrc;
+        playerFallbackUrl.textContent = nextSrc;
+
         mainVideoPlayer.src = nextSrc;
         mainVideoPlayer.load();
+        armSlowOrTimeoutTimer(nextSrc);
         if (!skipDirectlink) {
           mainVideoPlayer.play().catch(() => {});
         }
@@ -1689,13 +1846,12 @@
 
       mainVideoPlayer.onloadedmetadata = () => {
         if (token !== activePlaybackToken) return;
-        playerLoadingNote.classList.remove('show');
-        playerFallbackNote.classList.remove('show');
         const activeSrc = mainVideoPlayer.currentSrc || mainVideoPlayer.getAttribute('src') || '';
         if (activeSrc) {
           currentPlayingUrl = activeSrc;
           playerFallbackUrl.textContent = activeSrc;
           playerExternalLink.href = activeSrc;
+          if (playerSlowExternalLink) playerSlowExternalLink.href = activeSrc;
           const pomfInfo = extractPomf2Info(activeSrc);
           if (pomfInfo) rememberPomfMapping(pomfInfo);
         }
@@ -1708,11 +1864,24 @@
             mainVideoPlayer.currentTime = Math.min(resumeAt, mainVideoPlayer.duration);
           } catch (e) {}
         }
+        if (mainVideoPlayer.readyState >= 2) {
+          hideLoadingOverlay();
+        }
+      };
+
+      mainVideoPlayer.onloadeddata = () => {
+        if (token !== activePlaybackToken) return;
+        hideLoadingOverlay();
       };
 
       mainVideoPlayer.oncanplay = () => {
         if (token !== activePlaybackToken) return;
-        playerLoadingNote.classList.remove('show');
+        hideLoadingOverlay();
+      };
+
+      mainVideoPlayer.onplaying = () => {
+        if (token !== activePlaybackToken) return;
+        hideLoadingOverlay();
       };
 
       setViewMode('player');
@@ -1721,8 +1890,10 @@
     }
 
     function retryCurrentVideo() {
-      if (currentPlayingUrl) {
-        openVideoInPlayer(currentPlayingUrl, {
+      const targetUrl = currentPlayingUrl;
+      if (targetUrl) {
+        stopMainVideoSafely();
+        openVideoInPlayer(targetUrl, {
           skipDirectlink: directlinkTriggeredForCurrentSession,
           resumeAt: savedVideoTimeBeforeDirectlink,
           updateUrl: false
@@ -1756,110 +1927,175 @@
         img.setAttribute('referrerpolicy', 'no-referrer');
         img.onerror = () => img.remove();
         img.src = url;
-        thumbBox.appendChild(img);
+        thumbBox.insertBefore(img, overlay);
         return;
       }
 
       const streamCandidates = resolvePlayableStreamCandidates(url);
-      if (streamCandidates.length > 0) {
-        const vid = document.createElement('video');
-        vid.className = 'thumb-media';
-        vid.muted = true;
-        vid.defaultMuted = true;
-        vid.volume = 0;
-        vid.playsInline = true;
-        vid.setAttribute('muted', '');
-        vid.setAttribute('playsinline', '');
-        vid.setAttribute('webkit-playsinline', '');
-        vid.preload = 'auto';
-        vid.setAttribute('referrerpolicy', 'no-referrer');
-        thumbBox.appendChild(vid);
+      if (streamCandidates.length === 0) return;
 
-        let idx = 0;
-        let started = false;
-        let framePainted = false;
-        let seekAttempted = false;
-        let fallbackPaintTimer = null;
+      const epoch = thumbQueueEpoch;
+      let queued = false;
 
-        const paintVisibleFrame = () => {
-          if (framePainted) return;
-          framePainted = true;
-          if (fallbackPaintTimer) {
-            clearTimeout(fallbackPaintTimer);
-            fallbackPaintTimer = null;
-          }
-          try {
-            const p = vid.play();
-            if (p && typeof p.then === 'function') {
-              p.then(() => {
-                vid.pause();
-              }).catch(() => {});
-            } else {
-              vid.pause();
-            }
-          } catch (e) {}
-        };
+      const scheduleTask = (priority) => {
+        if (queued || epoch !== thumbQueueEpoch) return;
+        queued = true;
 
-        const loadNextThumb = () => {
-          if (fallbackPaintTimer) {
-            clearTimeout(fallbackPaintTimer);
-            fallbackPaintTimer = null;
-          }
-          if (idx >= streamCandidates.length) {
-            vid.remove();
+        enqueueThumbTask((release) => {
+          if (epoch !== thumbQueueEpoch || !thumbBox.isConnected) {
+            thumbBox.classList.remove('is-loading');
+            release();
             return;
           }
-          framePainted = false;
-          seekAttempted = false;
-          const nextUrl = streamCandidates[idx++];
-          vid.src = nextUrl;
-          vid.load();
-        };
 
-        vid.addEventListener('loadedmetadata', () => {
-          if (seekAttempted) return;
-          seekAttempted = true;
-          try {
-            if (isFinite(vid.duration) && vid.duration > 0.3) {
-              const targetTime = Math.min(1, Math.max(0.2, vid.duration * 0.1));
-              vid.currentTime = targetTime;
+          thumbBox.classList.add('is-loading');
+
+          const vid = document.createElement('video');
+          vid.className = 'thumb-media';
+          vid.muted = true;
+          vid.defaultMuted = true;
+          vid.volume = 0;
+          vid.playsInline = true;
+          vid.setAttribute('muted', '');
+          vid.setAttribute('playsinline', '');
+          vid.setAttribute('webkit-playsinline', '');
+          vid.preload = 'auto';
+          vid.setAttribute('referrerpolicy', 'no-referrer');
+          thumbBox.insertBefore(vid, overlay);
+
+          let idx = 0;
+          let finished = false;
+          let capturing = false;
+          let candidateTimer = null;
+
+          const clearTimers = () => {
+            if (candidateTimer) {
+              clearTimeout(candidateTimer);
+              candidateTimer = null;
             }
-          } catch (e) {}
-        });
+          };
 
-        vid.addEventListener('seeked', paintVisibleFrame);
+          const stopAndRemoveVideo = () => {
+            vid.onloadeddata = null;
+            vid.oncanplay = null;
+            vid.onerror = null;
+            try {
+              vid.pause();
+              vid.removeAttribute('src');
+              vid.load();
+              vid.remove();
+            } catch (e) {}
+          };
 
-        vid.addEventListener('loadeddata', () => {
-          if (!fallbackPaintTimer && !framePainted) {
-            fallbackPaintTimer = setTimeout(paintVisibleFrame, 500);
-          }
-        });
+          const drawFrameToCanvas = () => {
+            try {
+              if (!vid.videoWidth || !vid.videoHeight || vid.readyState < 2) return false;
+              const canvas = document.createElement('canvas');
+              canvas.className = 'thumb-media';
+              canvas.width = 640;
+              canvas.height = 400;
+              const ctx = canvas.getContext('2d');
+              if (!ctx) return false;
+              const cw = canvas.width;
+              const ch = canvas.height;
+              const vw = vid.videoWidth;
+              const vh = vid.videoHeight;
+              const scale = Math.min(cw / vw, ch / vh);
+              const dw = Math.round(vw * scale);
+              const dh = Math.round(vh * scale);
+              const dx = Math.round((cw - dw) / 2);
+              const dy = Math.round((ch - dh) / 2);
+              ctx.fillStyle = '#000000';
+              ctx.fillRect(0, 0, cw, ch);
+              ctx.drawImage(vid, dx, dy, dw, dh);
+              thumbBox.insertBefore(canvas, overlay);
+              return true;
+            } catch (e) {
+              return false;
+            }
+          };
 
-        vid.addEventListener('playing', () => {
-          if (framePainted) {
-            vid.pause();
-          }
-        });
+          const finishCapture = () => {
+            if (finished) return;
+            finished = true;
+            clearTimers();
+            drawFrameToCanvas();
+            stopAndRemoveVideo();
+            thumbBox.classList.remove('is-loading');
+            release();
+          };
 
-        vid.addEventListener('error', loadNextThumb);
+          const loadNextThumb = () => {
+            if (finished) return;
+            clearTimers();
+            capturing = false;
+            if (epoch !== thumbQueueEpoch || !thumbBox.isConnected || idx >= streamCandidates.length) {
+              finished = true;
+              stopAndRemoveVideo();
+              thumbBox.classList.remove('is-loading');
+              release();
+              return;
+            }
+            const nextUrl = streamCandidates[idx++];
+            vid.src = nextUrl;
+            vid.load();
+            candidateTimer = setTimeout(() => {
+              if (!finished) {
+                if (vid.readyState >= 2 && drawFrameToCanvas()) {
+                  finishCapture();
+                } else {
+                  loadNextThumb();
+                }
+              }
+            }, 12000);
+          };
 
-        const startLoading = () => {
-          if (started) return;
-          started = true;
+          const handleFrameReady = () => {
+            if (finished || capturing || epoch !== thumbQueueEpoch) return;
+            if (!vid.videoWidth || !vid.videoHeight || vid.readyState < 2) return;
+            capturing = true;
+            clearTimers();
+
+            const isAppleMobile = /\b(iPad|iPhone|iPod)\b/i.test(navigator.userAgent || '');
+            if (isAppleMobile) {
+              try {
+                const p = vid.play();
+                if (p && typeof p.then === 'function') {
+                  p.then(() => {
+                    try { vid.pause(); } catch (e) {}
+                    requestAnimationFrame(() => requestAnimationFrame(finishCapture));
+                  }).catch(() => {
+                    requestAnimationFrame(finishCapture);
+                  });
+                  return;
+                }
+              } catch (e) {}
+            }
+
+            requestAnimationFrame(() => requestAnimationFrame(finishCapture));
+          };
+
+          vid.onloadeddata = handleFrameReady;
+          vid.oncanplay = handleFrameReady;
+          vid.onerror = () => {
+            if (finished || epoch !== thumbQueueEpoch) return;
+            loadNextThumb();
+          };
+
           loadNextThumb();
-        };
+        }, priority);
+      };
 
-        if (cardIndex < 8 || typeof IntersectionObserver === 'undefined') {
-          startLoading();
-        } else {
-          const observer = new IntersectionObserver((entries) => {
-            if (entries.some((entry) => entry.isIntersecting)) {
-              observer.disconnect();
-              startLoading();
-            }
-          }, { rootMargin: '250px' });
-          requestAnimationFrame(() => observer.observe(thumbBox));
-        }
+      if (cardIndex < 6 || typeof IntersectionObserver === 'undefined') {
+        scheduleTask(false);
+      } else {
+        const observer = new IntersectionObserver((entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            observer.disconnect();
+            scheduleTask(true);
+          }
+        }, { rootMargin: '300px' });
+        requestAnimationFrame(() => observer.observe(thumbBox));
       }
     }
 
@@ -1983,6 +2219,9 @@
       if (rememberedPomf) {
         return rememberedPomf;
       }
+      if (isLikelyPomfId(cleanId)) {
+        return `https://pomf2.lain.la/f/${encodeURIComponent(cleanId)}.mp4`;
+      }
       return `https://videy.co/v/?id=${encodeURIComponent(cleanId)}`;
     }
 
@@ -2057,19 +2296,28 @@
           }
         }
 
-        const remote = await loadFolderPublicly(targetId);
-        if (remote && Array.isArray(remote.videos)) {
-          renderFolderView(remote.title, remote.id, remote.videos, false);
-          return;
-        }
-
         const saved = loadFolderFromLocalStorage(targetId);
+        let renderedFromLocal = false;
         if (saved && Array.isArray(saved.videos)) {
           renderFolderView(saved.title, saved.id, saved.videos, false);
+          renderedFromLocal = true;
+        }
+
+        const remote = await loadFolderPublicly(targetId);
+        if (remote && Array.isArray(remote.videos)) {
+          const sameAsLocal =
+            renderedFromLocal &&
+            saved.title === remote.title &&
+            JSON.stringify(saved.videos) === JSON.stringify(remote.videos);
+          if (!sameAsLocal) {
+            renderFolderView(remote.title, remote.id, remote.videos, false);
+          }
           return;
         }
 
-        renderFolderView('CLONED VIDEOS', targetId, [], false);
+        if (!renderedFromLocal) {
+          renderFolderView('CLONED VIDEOS', targetId, [], false);
+        }
         return;
       }
 
@@ -2137,10 +2385,6 @@
     </div>
   </div>
 
-
-
-
-
-
+  
 </body>
 </html>
