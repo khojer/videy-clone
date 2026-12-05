@@ -858,9 +858,9 @@
         </div>
 
         <div class="field-group">
-          <div class="title">Masukkan ID video &amp; judul (satu per baris)</div>
-          <div class="field-hint">Format: <code>id:judul</code> (contoh: <code>oe8aNnzM1:Judul Video</code>) atau cukup ID saja (<code>oe8aNnzM1</code>).</div>
-          <textarea id="cloneLinks" placeholder="oe8aNnzM1:Judul video pertama&#10;7tJQBorx1:Judul video kedua"></textarea>
+          <div class="title">Masukkan ID atau URL video &amp; judul (satu per baris)</div>
+          <div class="field-hint">Format: <code>id:judul</code> atau <code>https://pomf2.lain.la/f/agolj4od.mp4:Judul</code> (bisa juga cukup ID <code>oe8aNnzM1</code> atau URL <code>https://pomf2.lain.la/f/agolj4od.mp4</code>).</div>
+          <textarea id="cloneLinks" placeholder="oe8aNnzM1:Judul video pertama&#10;https://pomf2.lain.la/f/agolj4od.mp4:Judul video kedua"></textarea>
         </div>
 
         <div class="field-group">
@@ -884,6 +884,7 @@
 
   <script>
     const STORAGE_PREFIX = 'videy_folder_id_';
+    const POMF_ID_STORAGE_PREFIX = 'videy_pomf_id_';
     const USED_FOLDERS_STORAGE_KEY = 'videy_used_folder_ids';
     const DIRECTLINK_RESUME_KEY = 'videy_directlink_resume';
     const PUBLIC_FOLDER_API = '/api/folder';
@@ -1159,10 +1160,49 @@
       const trimmed = String(raw || '').trim();
       if (!trimmed) return '';
       if (/^https?:\/\//i.test(trimmed)) return trimmed;
+      if (/^[A-Za-z0-9_-]+\.(mp4|mov|webm|ogg|m4v)$/i.test(trimmed)) {
+        return `https://pomf2.lain.la/f/${encodeURIComponent(trimmed)}`;
+      }
       if (!trimmed.includes('.') && !trimmed.includes('/') && /^[A-Za-z0-9_-]{4,}$/.test(trimmed)) {
         return `https://videy.co/v/?id=${encodeURIComponent(trimmed)}`;
       }
       return 'https://' + trimmed;
+    }
+
+    function extractPomf2Info(url) {
+      try {
+        const parsed = new URL(String(url || '').trim());
+        if (parsed.hostname.toLowerCase() === 'pomf2.lain.la') {
+          const match = parsed.pathname.match(/^\/f\/([^/?#]+)$/);
+          if (match) {
+            const filename = decodeURIComponent(match[1]);
+            const extMatch = filename.match(/^(.+?)\.(mp4|mov|webm|ogg|m4v)$/i);
+            return {
+              url: parsed.href,
+              filename,
+              id: extMatch ? extMatch[1] : filename,
+              ext: extMatch ? extMatch[2].toLowerCase() : 'mp4'
+            };
+          }
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    function rememberPomfMapping(pomfInfo) {
+      if (!pomfInfo || !pomfInfo.id || !pomfInfo.url) return;
+      try {
+        localStorage.setItem(POMF_ID_STORAGE_PREFIX + pomfInfo.id, pomfInfo.url);
+      } catch (e) {}
+    }
+
+    function getRememberedPomfUrl(id) {
+      if (!id) return '';
+      try {
+        return localStorage.getItem(POMF_ID_STORAGE_PREFIX + id) || '';
+      } catch (e) {
+        return '';
+      }
     }
 
     function extractVideyId(url) {
@@ -1179,11 +1219,22 @@
       return match ? match[1] : '';
     }
 
+    function extractPlayerId(url) {
+      const pomfInfo = extractPomf2Info(url);
+      if (pomfInfo) {
+        rememberPomfMapping(pomfInfo);
+        return pomfInfo.id;
+      }
+      return extractVideyId(url);
+    }
+
     function parseVideoEntry(rawInput) {
       if (rawInput && typeof rawInput === 'object') {
         const url = normalizeUrl(rawInput.url || '');
         if (!url) return null;
         const title = String(rawInput.title || '').trim();
+        const pomfInfo = extractPomf2Info(url);
+        if (pomfInfo) rememberPomfMapping(pomfInfo);
         const vidId = extractVideyId(url);
         const stored = vidId
           ? (title ? `${vidId}:${title}` : vidId)
@@ -1229,6 +1280,8 @@
 
       const url = normalizeUrl(sourcePart);
       if (!url) return null;
+      const pomfInfo = extractPomf2Info(url);
+      if (pomfInfo) rememberPomfMapping(pomfInfo);
       const vidId = extractVideyId(url);
       const stored = vidId
         ? (titlePart ? `${vidId}:${titlePart}` : vidId)
@@ -1238,19 +1291,40 @@
     }
 
     function resolvePlayableStreamCandidates(url) {
+      const pomfInfo = extractPomf2Info(url);
+      if (pomfInfo) {
+        rememberPomfMapping(pomfInfo);
+        return [pomfInfo.url];
+      }
       if (/\.(mp4|webm|ogg|mov|m4v)(\?.*)?$/i.test(url)) {
         return [url];
       }
       const vidId = extractVideyId(url);
       if (vidId) {
+        const rememberedPomf = getRememberedPomfUrl(vidId);
         const exts = vidId.endsWith('2') ? ['mov', 'mp4'] : ['mp4', 'mov'];
         const hosts = ['cdn.videy.co', 'cdn2.videy.co', 'cdn3.videy.co'];
         const list = [];
+        if (rememberedPomf) {
+          list.push(rememberedPomf);
+        }
+        list.push(`https://${hosts[0]}/${encodeURIComponent(vidId)}.${exts[0]}`);
+        if (!rememberedPomf) {
+          list.push(`https://pomf2.lain.la/f/${encodeURIComponent(vidId)}.mp4`);
+        }
         exts.forEach((ext) => {
           hosts.forEach((host) => {
-            list.push(`https://${host}/${encodeURIComponent(vidId)}.${ext}`);
+            const candidate = `https://${host}/${encodeURIComponent(vidId)}.${ext}`;
+            if (!list.includes(candidate)) {
+              list.push(candidate);
+            }
           });
         });
+        if (!rememberedPomf) {
+          ['mov', 'webm'].forEach((ext) => {
+            list.push(`https://pomf2.lain.la/f/${encodeURIComponent(vidId)}.${ext}`);
+          });
+        }
         return list;
       }
       return [url];
@@ -1258,14 +1332,14 @@
 
     function buildPlayerShareUrl(videoUrl) {
       const origin = getOrigin();
-      const vidId = extractVideyId(videoUrl);
+      const playerId = extractPlayerId(videoUrl);
       if (isRestrictedProtocol() || !origin) {
-        return vidId
-          ? `#v=${encodeURIComponent(vidId)}`
+        return playerId
+          ? `#v=${encodeURIComponent(playerId)}`
           : `#vurl=${encodeURIComponent(videoUrl)}`;
       }
-      return vidId
-        ? `${origin}/v?id=${encodeURIComponent(vidId)}`
+      return playerId
+        ? `${origin}/v?id=${encodeURIComponent(playerId)}`
         : `${origin}/v?url=${encodeURIComponent(videoUrl)}`;
     }
 
@@ -1571,9 +1645,9 @@
           if (isRestrictedProtocol()) {
             window.location.hash = fullUrl;
           } else {
-            const vidId = extractVideyId(cleanUrl);
-            const targetPath = vidId
-              ? `/v?id=${encodeURIComponent(vidId)}`
+            const playerId = extractPlayerId(cleanUrl);
+            const targetPath = playerId
+              ? `/v?id=${encodeURIComponent(playerId)}`
               : `/v?url=${encodeURIComponent(cleanUrl)}`;
             const currentPathWithQuery = window.location.pathname + window.location.search;
             if (currentPathWithQuery !== targetPath) {
@@ -1617,6 +1691,14 @@
         if (token !== activePlaybackToken) return;
         playerLoadingNote.classList.remove('show');
         playerFallbackNote.classList.remove('show');
+        const activeSrc = mainVideoPlayer.currentSrc || mainVideoPlayer.getAttribute('src') || '';
+        if (activeSrc) {
+          currentPlayingUrl = activeSrc;
+          playerFallbackUrl.textContent = activeSrc;
+          playerExternalLink.href = activeSrc;
+          const pomfInfo = extractPomf2Info(activeSrc);
+          if (pomfInfo) rememberPomfMapping(pomfInfo);
+        }
         if (mainVideoPlayer.videoWidth && mainVideoPlayer.videoHeight) {
           playerBox.classList.toggle('landscape', mainVideoPlayer.videoWidth > mainVideoPlayer.videoHeight);
         }
@@ -1821,6 +1903,19 @@
       return null;
     }
 
+    function resolveVideoUrlFromIdParam(rawId) {
+      const cleanId = String(rawId || '').trim();
+      if (!cleanId) return '';
+      if (/\.(mp4|mov|webm|ogg|m4v)$/i.test(cleanId)) {
+        return `https://pomf2.lain.la/f/${encodeURIComponent(cleanId)}`;
+      }
+      const rememberedPomf = getRememberedPomfUrl(cleanId);
+      if (rememberedPomf) {
+        return rememberedPomf;
+      }
+      return `https://videy.co/v/?id=${encodeURIComponent(cleanId)}`;
+    }
+
     async function restoreFromLocation() {
       const resumeState = tryConsumeDirectlinkResume();
       if (resumeState) {
@@ -1837,9 +1932,9 @@
       const pathname = window.location.pathname || '/';
       const params = new URLSearchParams(search);
 
-      const vHashMatch = hash.match(/^#v=([A-Za-z0-9_-]+)/);
+      const vHashMatch = hash.match(/^#v=([^&]+)/);
       if (vHashMatch) {
-        openVideoInPlayer(`https://videy.co/v/?id=${encodeURIComponent(decodeURIComponent(vHashMatch[1]))}`, { updateUrl: false });
+        openVideoInPlayer(resolveVideoUrlFromIdParam(decodeURIComponent(vHashMatch[1])), { updateUrl: false });
         return;
       }
 
@@ -1852,7 +1947,7 @@
       if (/(?:^|\/)v\/?$/.test(pathname)) {
         const vidId = params.get('id');
         if (vidId) {
-          openVideoInPlayer(`https://videy.co/v/?id=${encodeURIComponent(vidId)}`, { updateUrl: false });
+          openVideoInPlayer(resolveVideoUrlFromIdParam(vidId), { updateUrl: false });
           return;
         }
         const rawVideoUrl = params.get('url') || params.get('v');
@@ -1973,35 +2068,5 @@
   </div>
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-  
 </body>
 </html>
