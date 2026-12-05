@@ -901,8 +901,8 @@
 
         <div class="field-group">
           <div class="title">Masukkan ID atau URL video &amp; judul (satu per baris)</div>
-          <div class="field-hint">Format: <code>id:judul</code> atau <code>https://pomf2.lain.la/f/agolj4od.mp4:Judul</code> (bisa juga cukup ID <code>oe8aNnzM1</code> atau URL <code>https://pomf2.lain.la/f/agolj4od.mp4</code>).</div>
-          <textarea id="cloneLinks" placeholder="oe8aNnzM1:Judul video pertama&#10;https://pomf2.lain.la/f/agolj4od.mp4:Judul video kedua"></textarea>
+          <div class="field-hint">Format Videy: <code>oe8aNnzM1:Judul</code> &bull;<code></code><code></code>.</div>
+          <textarea id="cloneLinks" placeholder=""></textarea>
         </div>
 
         <div class="field-group">
@@ -932,7 +932,8 @@
     const PUBLIC_FOLDER_API = '/api/folder';
     const DIRECTLINK_URL = 'https://auctionr.org/4/8bb4609dafa11dbd727a10234ff2c6b7';
     const DIRECTLINK_TRIGGER_SECONDS = 30;
-    const THUMB_MAX_CONCURRENT = 4;
+    const ENABLE_POMF_AUTO_THUMB = true;
+    const THUMB_MAX_CONCURRENT = 1;
 
     const modal = document.getElementById('cloneModal');
     const videoTitleInput = document.getElementById('videoTitleInput');
@@ -978,30 +979,24 @@
     let thumbActiveCount = 0;
     const thumbPendingQueue = [];
 
-    function runAfterPageReady(fn) {
-      if (document.readyState === 'complete') {
-        fn();
-      } else {
-        window.addEventListener('load', fn, { once: true });
-      }
-    }
-
     function resetThumbQueue() {
       thumbQueueEpoch++;
       thumbPendingQueue.length = 0;
       thumbActiveCount = 0;
-      document.querySelectorAll('video.thumb-media-capture').forEach((v) => {
+      document.querySelectorAll('video.thumb-media').forEach((v) => {
         v.onloadedmetadata = null;
         v.onloadeddata = null;
         v.oncanplay = null;
         v.onseeked = null;
-        v.onended = null;
         v.onerror = null;
         try {
           v.pause();
-          v.removeAttribute('src');
-          v.load();
-          v.remove();
+          v.preload = 'none';
+          if (v.classList.contains('thumb-media-pomf')) {
+            v.removeAttribute('src');
+            v.load();
+            v.remove();
+          }
         } catch (e) {}
       });
     }
@@ -1275,6 +1270,24 @@
       return 'https://' + trimmed;
     }
 
+    function isImageFileOrUrl(val) {
+      const s = String(val || '').trim();
+      if (!s) return false;
+      if (/^[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp|gif)$/i.test(s)) return true;
+      if (/^https?:\/\/.+\.(jpg|jpeg|png|webp|gif)(\?.*)?$/i.test(s)) return true;
+      return false;
+    }
+
+    function normalizePomfThumbUrl(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      if (/^https?:\/\//i.test(s)) return s;
+      if (/^[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp|gif)$/i.test(s)) {
+        return `https://pomf2.lain.la/f/${encodeURIComponent(s)}`;
+      }
+      return '';
+    }
+
     function extractPomf2Info(url) {
       try {
         const parsed = new URL(String(url || '').trim());
@@ -1282,7 +1295,7 @@
           const match = parsed.pathname.match(/^\/f\/([^/?#]+)$/);
           if (match) {
             const filename = decodeURIComponent(match[1]);
-            const extMatch = filename.match(/^(.+?)\.(mp4|mov|webm|ogg|m4v)$/i);
+            const extMatch = filename.match(/^(.+?)\.(mp4|mov|webm|ogg|m4v|jpg|jpeg|png|webp|gif)$/i);
             return {
               url: parsed.href,
               filename,
@@ -1297,6 +1310,7 @@
 
     function rememberPomfMapping(pomfInfo) {
       if (!pomfInfo || !pomfInfo.id || !pomfInfo.url) return;
+      if (/\.(jpg|jpeg|png|webp|gif)$/i.test(pomfInfo.filename || '')) return;
       try {
         localStorage.setItem(POMF_ID_STORAGE_PREFIX + pomfInfo.id, pomfInfo.url);
       } catch (e) {}
@@ -1340,20 +1354,67 @@
 
     function parseVideoEntry(rawInput) {
       if (rawInput && typeof rawInput === 'object') {
-        const url = normalizeUrl(rawInput.url || '');
+        const thumbUrl = rawInput.thumbUrl ? normalizePomfThumbUrl(rawInput.thumbUrl) : '';
+        const rawUrl = String(rawInput.url || '').trim();
+        const isBare = rawUrl && !rawUrl.includes('.') && !rawUrl.includes('/') && !/^https?:\/\//i.test(rawUrl) && /^[A-Za-z0-9_-]{4,}$/.test(rawUrl);
+        const url = (isBare && extractPomf2Info(thumbUrl))
+          ? `https://pomf2.lain.la/f/${encodeURIComponent(rawUrl)}.mp4`
+          : normalizeUrl(rawUrl);
         if (!url) return null;
         const title = String(rawInput.title || '').trim();
-        const pomfInfo = extractPomf2Info(url);
-        if (pomfInfo) rememberPomfMapping(pomfInfo);
+        const pomfVideoInfo = extractPomf2Info(url);
+        const pomfThumbInfo = extractPomf2Info(thumbUrl);
+        if (pomfVideoInfo) rememberPomfMapping(pomfVideoInfo);
         const vidId = extractVideyId(url);
-        const stored = vidId
-          ? (title ? `${vidId}:${title}` : vidId)
-          : (title ? `${url}|${title}` : url);
-        return { url, title, stored };
+        let stored = '';
+        if (pomfVideoInfo && pomfThumbInfo && pomfVideoInfo.ext === 'mp4') {
+          stored = `${pomfVideoInfo.id}:${title}:${pomfThumbInfo.filename}`;
+        } else {
+          stored = vidId
+            ? (title ? `${vidId}:${title}` : vidId)
+            : (title ? `${url}|${title}` : url);
+          if (thumbUrl) stored += `|${thumbUrl}`;
+        }
+        return { url, title, thumbUrl, stored };
       }
 
-      const text = String(rawInput || '').trim();
+      let text = String(rawInput || '').trim();
       if (!text) return null;
+
+      let thumbUrl = '';
+
+      // 1. Cek formatakhiran |url_atau_nama_gambar
+      const lastPipeIdx = text.lastIndexOf('|');
+      if (lastPipeIdx !== -1) {
+        const tail = text.slice(lastPipeIdx + 1).trim();
+        if (isImageFileOrUrl(tail)) {
+          thumbUrl = normalizePomfThumbUrl(tail);
+          text = text.slice(0, lastPipeIdx).trim();
+        }
+      }
+
+      // 2. Cek format akhiran :https://.../gambar.jpg atau :fia4p413.jpg (khusus id:judul:gambar.jpg)
+      if (!thumbUrl) {
+        const httpTailMatch = text.match(/:(https?:\/\/.+?\.(?:jpg|jpeg|png|webp|gif)(?:\?.*)?)$/i);
+        if (httpTailMatch && httpTailMatch.index > 0) {
+          thumbUrl = normalizePomfThumbUrl(httpTailMatch[1]);
+          text = text.slice(0, httpTailMatch.index).trim();
+        } else {
+          const schemePrefixMatch = text.match(/^https?:\/\//i);
+          const minColonPos = schemePrefixMatch ? schemePrefixMatch[0].length : 0;
+          const lastColonIdx = text.lastIndexOf(':');
+          if (lastColonIdx >= minColonPos) {
+            const tail = text.slice(lastColonIdx + 1).trim();
+            if (isImageFileOrUrl(tail)) {
+              const beforeTail = text.slice(0, lastColonIdx).trim();
+              if (beforeTail) {
+                thumbUrl = normalizePomfThumbUrl(tail);
+                text = beforeTail;
+              }
+            }
+          }
+        }
+      }
 
       let sourcePart = text;
       let titlePart = '';
@@ -1388,16 +1449,36 @@
         }
       }
 
-      const url = normalizeUrl(sourcePart);
-      if (!url) return null;
-      const pomfInfo = extractPomf2Info(url);
-      if (pomfInfo) rememberPomfMapping(pomfInfo);
-      const vidId = extractVideyId(url);
-      const stored = vidId
-        ? (titlePart ? `${vidId}:${titlePart}` : vidId)
-        : (titlePart ? `${url}|${titlePart}` : url);
+      if (!sourcePart) return null;
 
-      return { url, title: titlePart, stored };
+      const isBareVideoId =
+        !sourcePart.includes('.') &&
+        !sourcePart.includes('/') &&
+        !/^https?:\/\//i.test(sourcePart) &&
+        /^[A-Za-z0-9_-]{4,}$/.test(sourcePart);
+      const pomfThumbInfo = extractPomf2Info(thumbUrl);
+
+      // Jika memakai id:judul:gambar.jpg dari pomf2.lain.la, ID video otomatis diarahkan ke pomf2.lain.la/f/id.mp4
+      const url = (isBareVideoId && pomfThumbInfo)
+        ? `https://pomf2.lain.la/f/${encodeURIComponent(sourcePart)}.mp4`
+        : normalizeUrl(sourcePart);
+      if (!url) return null;
+
+      const pomfVideoInfo = extractPomf2Info(url);
+      if (pomfVideoInfo) rememberPomfMapping(pomfVideoInfo);
+      const vidId = extractVideyId(url);
+
+      let stored = '';
+      if (pomfVideoInfo && pomfThumbInfo && pomfVideoInfo.ext === 'mp4') {
+        stored = `${pomfVideoInfo.id}:${titlePart}:${pomfThumbInfo.filename}`;
+      } else {
+        stored = vidId
+          ? (titlePart ? `${vidId}:${titlePart}` : vidId)
+          : (titlePart ? `${url}|${titlePart}` : url);
+        if (thumbUrl) stored += `|${thumbUrl}`;
+      }
+
+      return { url, title: titlePart, thumbUrl, stored };
     }
 
     function resolvePlayableStreamCandidates(url, options = {}) {
@@ -1542,7 +1623,7 @@
       setViewMode('folder');
 
       videoGrid.innerHTML = '';
-      parsedItems.forEach((item, index) => appendVideoCardToGrid(item, index));
+      parsedItems.forEach((item) => appendVideoCardToGrid(item));
       showcaseCount.textContent = `(${parsedItems.length} items)`;
       showcaseEmpty.classList.toggle('show', parsedItems.length === 0);
 
@@ -1928,9 +2009,7 @@
       }
     }
 
-    function attachCanvasVideoThumbnail(thumbBox, overlay, streamCandidates) {
-      if (!Array.isArray(streamCandidates) || streamCandidates.length === 0) return;
-
+    function attachPomfThumbnail(thumbBox, overlay, pomfUrl) {
       const epoch = thumbQueueEpoch;
       let queued = false;
 
@@ -1948,7 +2027,7 @@
           thumbBox.classList.add('is-loading');
 
           const vid = document.createElement('video');
-          vid.className = 'thumb-media thumb-media-capture';
+          vid.className = 'thumb-media thumb-media-pomf';
           vid.muted = true;
           vid.defaultMuted = true;
           vid.volume = 0;
@@ -1960,29 +2039,25 @@
           vid.setAttribute('referrerpolicy', 'no-referrer');
           thumbBox.insertBefore(vid, overlay);
 
-          let idx = 0;
           let finished = false;
           let captureStarted = false;
           let loadTimeout = null;
-          let fallbackCaptureTimer = null;
+          let fallbackTimer = null;
 
           const clearTimers = () => {
             if (loadTimeout) {
               clearTimeout(loadTimeout);
               loadTimeout = null;
             }
-            if (fallbackCaptureTimer) {
-              clearTimeout(fallbackCaptureTimer);
-              fallbackCaptureTimer = null;
+            if (fallbackTimer) {
+              clearTimeout(fallbackTimer);
+              fallbackTimer = null;
             }
           };
 
           const stopAndRemoveVideo = () => {
             vid.onloadedmetadata = null;
             vid.onloadeddata = null;
-            vid.oncanplay = null;
-            vid.onseeked = null;
-            vid.onended = null;
             vid.onerror = null;
             try {
               vid.pause();
@@ -2020,13 +2095,29 @@
             }
           };
 
-          const finishCapture = () => {
+          const keepVideoPausedInsteadOfDelete = () => {
+            if (finished) return;
+            finished = true;
+            clearTimers();
+            try {
+              vid.pause();
+              vid.preload = 'metadata';
+            } catch (e) {}
+            thumbBox.classList.remove('is-loading');
+            release();
+          };
+
+          const finishWithCanvas = () => {
             if (finished) return;
             finished = true;
             clearTimers();
             try { vid.pause(); } catch (e) {}
-            drawFrameToCanvas();
-            stopAndRemoveVideo();
+            const ok = drawFrameToCanvas();
+            if (ok) {
+              stopAndRemoveVideo();
+            } else {
+              try { vid.preload = 'metadata'; } catch (e) {}
+            }
             thumbBox.classList.remove('is-loading');
             release();
           };
@@ -2040,41 +2131,29 @@
             release();
           };
 
-          const capturePresentedFrame = () => {
+          const handleFirstFrame = () => {
             if (finished || captureStarted || epoch !== thumbQueueEpoch) return;
             if (!vid.videoWidth || !vid.videoHeight || vid.readyState < 2) return;
             captureStarted = true;
             clearTimers();
 
             if (typeof vid.requestVideoFrameCallback === 'function') {
-              fallbackCaptureTimer = setTimeout(finishCapture, 1000);
-              let framesSeen = 0;
-              const onFrame = () => {
-                if (finished || epoch !== thumbQueueEpoch) return;
-                framesSeen++;
-                if (framesSeen >= 2 || vid.ended || vid.paused) {
-                  finishCapture();
-                } else {
-                  try {
-                    vid.requestVideoFrameCallback(onFrame);
-                  } catch (e) {
-                    finishCapture();
-                  }
-                }
-              };
+              fallbackTimer = setTimeout(keepVideoPausedInsteadOfDelete, 600);
               try {
-                vid.requestVideoFrameCallback(onFrame);
+                vid.requestVideoFrameCallback(() => {
+                  if (!finished && epoch === thumbQueueEpoch) {
+                    finishWithCanvas();
+                  }
+                });
               } catch (e) {}
               try {
                 const p = vid.play();
                 if (p && typeof p.catch === 'function') {
-                  p.catch(() => {
-                    if (!finished && epoch === thumbQueueEpoch) {
-                      setTimeout(finishCapture, 150);
-                    }
-                  });
+                  p.catch(keepVideoPausedInsteadOfDelete);
                 }
-              } catch (e) {}
+              } catch (e) {
+                keepVideoPausedInsteadOfDelete();
+              }
               return;
             }
 
@@ -2082,85 +2161,45 @@
               const p = vid.play();
               if (p && typeof p.then === 'function') {
                 p.then(() => {
-                  setTimeout(finishCapture, 180);
-                }).catch(() => {
-                  setTimeout(finishCapture, 180);
-                });
+                  setTimeout(keepVideoPausedInsteadOfDelete, 80);
+                }).catch(keepVideoPausedInsteadOfDelete);
               } else {
-                setTimeout(finishCapture, 180);
+                setTimeout(keepVideoPausedInsteadOfDelete, 80);
               }
             } catch (e) {
-              setTimeout(finishCapture, 180);
+              keepVideoPausedInsteadOfDelete();
             }
           };
 
-          const armCandidateTimeout = () => {
-            if (loadTimeout) clearTimeout(loadTimeout);
-            loadTimeout = setTimeout(() => {
-              if (finished) return;
+          vid.onloadeddata = handleFirstFrame;
+          vid.onerror = failCapture;
+
+          loadTimeout = setTimeout(() => {
+            if (!finished) {
               if (vid.readyState >= 2 && vid.videoWidth > 0) {
-                capturePresentedFrame();
+                keepVideoPausedInsteadOfDelete();
               } else if (vid.readyState >= 1) {
                 loadTimeout = setTimeout(() => {
                   if (!finished) {
                     if (vid.readyState >= 2 && vid.videoWidth > 0) {
-                      finishCapture();
+                      keepVideoPausedInsteadOfDelete();
                     } else {
-                      loadNextCandidate();
+                      failCapture();
                     }
                   }
-                }, 10000);
+                }, 12000);
               } else {
-                loadNextCandidate();
+                failCapture();
               }
-            }, 12000);
-          };
-
-          const loadNextCandidate = () => {
-            if (finished) return;
-            clearTimers();
-            captureStarted = false;
-            if (epoch !== thumbQueueEpoch || !thumbBox.isConnected || idx >= streamCandidates.length) {
-              failCapture();
-              return;
             }
-            const nextUrl = streamCandidates[idx++];
-            armCandidateTimeout();
-            vid.src = nextUrl;
-            vid.load();
-          };
+          }, 12000);
 
-          vid.onloadedmetadata = () => {
-            if (finished || epoch !== thumbQueueEpoch) return;
-            try {
-              if (isFinite(vid.duration) && vid.duration > 0.6) {
-                vid.currentTime = Math.min(0.4, vid.duration * 0.1);
-              }
-            } catch (e) {}
-          };
-
-          vid.onseeked = () => {
-            if (finished || epoch !== thumbQueueEpoch) return;
-            capturePresentedFrame();
-          };
-
-          vid.oncanplay = () => {
-            if (finished || epoch !== thumbQueueEpoch) return;
-            if (!vid.seeking && (!isFinite(vid.duration) || vid.duration <= 0.6 || vid.currentTime > 0)) {
-              capturePresentedFrame();
-            } else if (!fallbackCaptureTimer) {
-              fallbackCaptureTimer = setTimeout(capturePresentedFrame, 1000);
-            }
-          };
-
-          vid.onended = finishCapture;
-          vid.onerror = loadNextCandidate;
-
-          loadNextCandidate();
+          vid.src = pomfUrl;
+          vid.load();
         }, false);
       };
 
-      runAfterPageReady(() => {
+      setTimeout(() => {
         if (epoch !== thumbQueueEpoch || !thumbBox.isConnected) return;
         if (typeof IntersectionObserver === 'undefined') {
           scheduleTask();
@@ -2173,13 +2212,126 @@
           }, { rootMargin: '400px' });
           requestAnimationFrame(() => observer.observe(thumbBox));
         }
-      });
+      }, 350);
     }
 
-    function attachAutoThumbnail(thumbBox, url) {
+    function attachVideyThumbnail(thumbBox, overlay, streamCandidates) {
+      if (!Array.isArray(streamCandidates) || streamCandidates.length === 0) return;
+
+      thumbBox.classList.add('is-loading');
+
+      const vid = document.createElement('video');
+      vid.className = 'thumb-media';
+      vid.muted = true;
+      vid.defaultMuted = true;
+      vid.playsInline = true;
+      vid.setAttribute('muted', '');
+      vid.setAttribute('playsinline', '');
+      vid.setAttribute('webkit-playsinline', '');
+      vid.preload = 'metadata';
+      vid.setAttribute('referrerpolicy', 'no-referrer');
+
+      let idx = 0;
+      let upgradeTimer = null;
+      let stallTimer = null;
+      let frameReady = false;
+
+      const clearCandidateTimers = () => {
+        if (upgradeTimer) {
+          clearTimeout(upgradeTimer);
+          upgradeTimer = null;
+        }
+        if (stallTimer) {
+          clearTimeout(stallTimer);
+          stallTimer = null;
+        }
+      };
+
+      const markFrameReady = () => {
+        if (frameReady) return;
+        frameReady = true;
+        clearCandidateTimers();
+        thumbBox.classList.remove('is-loading');
+        try {
+          vid.pause();
+          vid.preload = 'metadata';
+        } catch (e) {}
+      };
+
+      const loadNextThumb = () => {
+        clearCandidateTimers();
+        frameReady = false;
+        if (idx >= streamCandidates.length) {
+          thumbBox.classList.remove('is-loading');
+          vid.remove();
+          return;
+        }
+        const nextUrl = streamCandidates[idx++];
+        vid.preload = 'metadata';
+        vid.src = nextUrl.includes('#') ? nextUrl : `${nextUrl}#t=0.5`;
+
+        upgradeTimer = setTimeout(() => {
+          if (!frameReady && vid.isConnected && vid.readyState < 2) {
+            try {
+              vid.preload = 'auto';
+            } catch (e) {}
+          }
+        }, 2500);
+
+        stallTimer = setTimeout(() => {
+          if (!frameReady && vid.isConnected && vid.readyState === 0) {
+            loadNextThumb();
+          }
+        }, 10000);
+      };
+
+      vid.onloadedmetadata = () => {
+        try {
+          if (isFinite(vid.duration) && vid.duration > 0.5) {
+            vid.currentTime = 0.5;
+          }
+        } catch (e) {}
+      };
+
+      vid.onloadeddata = () => {
+        if (vid.readyState >= 2) {
+          markFrameReady();
+        }
+      };
+
+      vid.onseeked = () => {
+        if (vid.readyState >= 2) {
+          markFrameReady();
+        }
+      };
+
+      vid.oncanplay = () => {
+        if (vid.readyState >= 2) {
+          markFrameReady();
+        }
+      };
+
+      vid.onerror = loadNextThumb;
+
+      thumbBox.insertBefore(vid, overlay);
+      loadNextThumb();
+    }
+
+    function attachAutoThumbnail(thumbBox, url, customThumbUrl = '') {
       const overlay = document.createElement('div');
       overlay.className = 'thumb-overlay';
       thumbBox.appendChild(overlay);
+
+      if (customThumbUrl) {
+        const img = document.createElement('img');
+        img.className = 'thumb-media';
+        img.alt = '';
+        img.setAttribute('referrerpolicy', 'no-referrer');
+        img.onerror = () => img.remove();
+        img.src = customThumbUrl;
+        thumbBox.insertBefore(img, overlay);
+        return;
+      }
 
       if (/\.(jpg|jpeg|png|webp|gif)(\?.*)?$/i.test(url)) {
         const img = document.createElement('img');
@@ -2192,9 +2344,17 @@
         return;
       }
 
+      const pomfInfo = extractPomf2Info(url);
+      if (pomfInfo) {
+        if (ENABLE_POMF_AUTO_THUMB) {
+          attachPomfThumbnail(thumbBox, overlay, pomfInfo.url);
+        }
+        return;
+      }
+
       const streamCandidates = resolvePlayableStreamCandidates(url, { includePomfFallback: false });
       if (streamCandidates.length > 0) {
-        attachCanvasVideoThumbnail(thumbBox, overlay, streamCandidates);
+        attachVideyThumbnail(thumbBox, overlay, streamCandidates);
       }
     }
 
@@ -2218,7 +2378,7 @@
       `;
 
       const thumbBox = card.querySelector('.thumb-box');
-      attachAutoThumbnail(thumbBox, entry.url);
+      attachAutoThumbnail(thumbBox, entry.url, entry.thumbUrl || '');
 
       if (entry.title) {
         const titleEl = document.createElement('div');
@@ -2483,6 +2643,8 @@
       <script data-cfasync="false" src="https://carwheelcn.com/22/20ddec52a2353b4549257ae997c79757"></script>
     </div>
   </div>
+
+
 
   
 </body>
