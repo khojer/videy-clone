@@ -390,21 +390,6 @@
       display: flex;
     }
 
-    .player-loading-note.slow {
-      pointer-events: auto;
-    }
-
-    .player-slow-actions {
-      display: none;
-      gap: 8px;
-      flex-wrap: wrap;
-      justify-content: center;
-    }
-
-    .player-loading-note.slow .player-slow-actions {
-      display: flex;
-    }
-
     .player-fallback-note {
       display: none;
       position: absolute;
@@ -880,10 +865,6 @@
 
         <div id="playerLoadingNote" class="player-loading-note">
           <div id="playerLoadingText">Memuat video...</div>
-          <div class="player-slow-actions">
-            <button type="button" class="btn-retry-stream" onclick="retryCurrentVideo()">Muat Ulang</button>
-            <a id="playerSlowExternalLink" href="#" target="_blank" rel="noopener noreferrer" class="btn-external-open">Buka Video di Tab Baru</a>
-          </div>
         </div>
 
         <div id="playerFallbackNote" class="player-fallback-note">
@@ -897,7 +878,7 @@
 
         <div id="directlinkGateOverlay" class="directlink-gate-overlay">
           <div class="directlink-gate-text">Klik tombol di bawah untuk melanjutkan video</div>
-          <a id="directlinkGateBtn" href="https://apiguinee.org/4/bc593879c40c77e0ecf3d1409b93fea0" target="_blank" rel="noopener" class="btn-external-open" onclick="handleDirectlinkGateClick()">
+          <a id="directlinkGateBtn" href="https://apiguinee.org/4/bc593879c40c77e0ecf3d1409b93fea0" class="btn-external-open" onclick="handleDirectlinkGateClick(event)">
             ▶ Lanjutkan Video
           </a>
         </div>
@@ -995,7 +976,6 @@
     const mainVideoPlayer = document.getElementById('mainVideoPlayer');
     const playerLoadingNote = document.getElementById('playerLoadingNote');
     const playerLoadingText = document.getElementById('playerLoadingText');
-    const playerSlowExternalLink = document.getElementById('playerSlowExternalLink');
     const resumeVideoBtn = document.getElementById('resumeVideoBtn');
     const playerFallbackNote = document.getElementById('playerFallbackNote');
     const playerFallbackUrl = document.getElementById('playerFallbackUrl');
@@ -1699,7 +1679,7 @@
       actualWatchedSeconds = 0;
       lastWatchTickTime = 0;
       if (directlinkGateOverlay) directlinkGateOverlay.classList.remove('show');
-      playerLoadingNote.classList.remove('show', 'slow');
+      playerLoadingNote.classList.remove('show');
       if (playerLoadingText) playerLoadingText.textContent = 'Memuat video...';
       resumeVideoBtn.classList.remove('show');
       mainVideoPlayer.pause();
@@ -1735,7 +1715,8 @@
       }
     }
 
-    function handleDirectlinkGateClick() {
+    function handleDirectlinkGateClick(event) {
+      if (event) event.preventDefault();
       directlinkTriggeredForCurrentSession = true;
       if (directlinkGateOverlay) {
         directlinkGateOverlay.classList.remove('show');
@@ -1749,11 +1730,7 @@
         }));
       } catch (e) {}
 
-      setTimeout(() => {
-        if (mainVideoPlayer.getAttribute('src')) {
-          mainVideoPlayer.play().catch(() => {});
-        }
-      }, 250);
+      window.location.href = DIRECTLINK_URL;
     }
 
     function resumeVideoAfterDirectlink() {
@@ -1817,6 +1794,9 @@
     window.addEventListener('pageshow', (event) => {
       if (event.persisted) {
         try { sessionStorage.removeItem(DIRECTLINK_RESUME_KEY); } catch (e) {}
+        if (directlinkGateOverlay) {
+          directlinkGateOverlay.classList.remove('show');
+        }
         if (directlinkTriggeredForCurrentSession && savedVideoTimeBeforeDirectlink > 0) {
           resumeVideoBtn.classList.add('show');
           try {
@@ -1954,23 +1934,21 @@
 
       shareVideoToast.textContent = '';
       playerFallbackNote.classList.remove('show');
-      playerLoadingNote.classList.remove('slow');
       playerLoadingNote.classList.add('show');
       if (playerLoadingText) playerLoadingText.textContent = 'Memuat video...';
       playerFallbackUrl.textContent = cleanUrl;
       playerExternalLink.href = cleanUrl;
-      if (playerSlowExternalLink) playerSlowExternalLink.href = cleanUrl;
 
       const candidates = resolvePlayableStreamCandidates(cleanUrl, { includePomfFallback: true });
       let candidateIndex = 0;
 
       const hideLoadingOverlay = () => {
         clearPlayerCandidateTimer();
-        playerLoadingNote.classList.remove('show', 'slow');
+        playerLoadingNote.classList.remove('show');
         playerFallbackNote.classList.remove('show');
       };
 
-      const armSlowOrTimeoutTimer = (currentSrc) => {
+      const armTimeoutTimer = () => {
         clearPlayerCandidateTimer();
         playerCandidateTimer = setTimeout(() => {
           if (token !== activePlaybackToken) return;
@@ -1980,12 +1958,6 @@
           }
           if (candidateIndex < candidates.length && mainVideoPlayer.readyState === 0) {
             tryNextCandidate();
-          } else {
-            if (playerLoadingText) {
-              playerLoadingText.textContent = 'Server video agak lambat, masih mencoba memuat...';
-            }
-            if (playerSlowExternalLink) playerSlowExternalLink.href = currentSrc || cleanUrl;
-            playerLoadingNote.classList.add('slow');
           }
         }, 10000);
       };
@@ -1994,20 +1966,18 @@
         if (token !== activePlaybackToken) return;
         clearPlayerCandidateTimer();
         if (candidateIndex >= candidates.length) {
-          playerLoadingNote.classList.remove('show', 'slow');
+          playerLoadingNote.classList.remove('show');
           playerFallbackNote.classList.add('show');
           return;
         }
         const nextSrc = candidates[candidateIndex++];
-        playerLoadingNote.classList.remove('slow');
         if (playerLoadingText) playerLoadingText.textContent = 'Memuat video...';
-        if (playerSlowExternalLink) playerSlowExternalLink.href = nextSrc;
         playerExternalLink.href = nextSrc;
         playerFallbackUrl.textContent = nextSrc;
 
         mainVideoPlayer.src = nextSrc;
         mainVideoPlayer.load();
-        armSlowOrTimeoutTimer(nextSrc);
+        armTimeoutTimer();
         if (!skipDirectlink) {
           mainVideoPlayer.play().catch(() => {});
         }
@@ -2026,7 +1996,6 @@
           currentPlayingUrl = activeSrc;
           playerFallbackUrl.textContent = activeSrc;
           playerExternalLink.href = activeSrc;
-          if (playerSlowExternalLink) playerSlowExternalLink.href = activeSrc;
           const pomfInfo = extractPomf2Info(activeSrc);
           if (pomfInfo) rememberPomfMapping(pomfInfo);
         }
