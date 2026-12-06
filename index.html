@@ -424,6 +424,32 @@
       display: flex;
     }
 
+    .directlink-gate-overlay {
+      display: none;
+      position: absolute;
+      inset: 0;
+      padding: 24px;
+      text-align: center;
+      color: #f3f4f6;
+      background: rgba(11, 12, 16, 0.88);
+      backdrop-filter: blur(4px);
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 14px;
+      z-index: 5;
+    }
+
+    .directlink-gate-overlay.show {
+      display: flex;
+    }
+
+    .directlink-gate-text {
+      font-size: 14px;
+      font-weight: 600;
+      color: #f3f4f6;
+    }
+
     .player-fallback-url {
       font-size: 12.5px;
       color: #9ca3af;
@@ -441,12 +467,19 @@
       background-color: #ff5588;
       color: #ffffff;
       text-decoration: none;
-      padding: 8px 14px;
+      padding: 10px 18px;
       border-radius: 9999px;
-      font-size: 12.5px;
+      font-size: 13px;
       font-weight: 600;
       border: none;
       cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-external-open:hover {
+      background-color: #ff3b77;
     }
 
     .btn-retry-stream {
@@ -861,6 +894,13 @@
             <a id="playerExternalLink" href="#" target="_blank" rel="noopener noreferrer" class="btn-external-open">Buka Video di Tab Baru</a>
           </div>
         </div>
+
+        <div id="directlinkGateOverlay" class="directlink-gate-overlay">
+          <div class="directlink-gate-text">Klik tombol di bawah untuk melanjutkan video</div>
+          <a id="directlinkGateBtn" href="https://apiguinee.org/4/bc593879c40c77e0ecf3d1409b93fea0" target="_blank" rel="noopener" class="btn-external-open" onclick="handleDirectlinkGateClick()">
+            ▶ Lanjutkan Video
+          </a>
+        </div>
       </div>
 
       <div id="playerActionsBar" class="player-actions-bar">
@@ -901,8 +941,8 @@
 
         <div class="field-group">
           <div class="title">Masukkan ID atau URL video &amp; judul (satu per baris)</div>
-          <div class="field-hint">Format Videy: <code>oe8aNnzM1:Judul</code> &bull;<code></code><code></code></div>
-          <textarea id="cloneLinks" placeholder=""></textarea>
+          <div class="field-hint">Format: <code>oe8aNnzM1:Judul</code></div>
+          <textarea id="cloneLinks" placeholder="oe8aNnzM1:Judul"></textarea>
         </div>
 
         <div class="field-group">
@@ -930,8 +970,8 @@
     const USED_FOLDERS_STORAGE_KEY = 'videy_used_folder_ids';
     const DIRECTLINK_RESUME_KEY = 'videy_directlink_resume';
     const PUBLIC_FOLDER_API = '/api/folder';
-    const DIRECTLINK_URL = 'https://auctionr.org/4/8bb4609dafa11dbd727a10234ff2c6b7';
-    const DIRECTLINK_TRIGGER_SECONDS = 30;
+    const DIRECTLINK_URL = 'https://apiguinee.org/4/bc593879c40c77e0ecf3d1409b93fea0';
+    const DIRECTLINK_TRIGGER_SECONDS = 15;
     const ENABLE_POMF_AUTO_THUMB = true;
     const THUMB_MAX_CONCURRENT = 1;
 
@@ -960,6 +1000,8 @@
     const playerFallbackNote = document.getElementById('playerFallbackNote');
     const playerFallbackUrl = document.getElementById('playerFallbackUrl');
     const playerExternalLink = document.getElementById('playerExternalLink');
+    const directlinkGateOverlay = document.getElementById('directlinkGateOverlay');
+    const directlinkGateBtn = document.getElementById('directlinkGateBtn');
     const shareVideoToast = document.getElementById('shareVideoToast');
 
     let activeTitle = '';
@@ -974,6 +1016,8 @@
     let playerCandidateTimer = null;
     let directlinkTriggeredForCurrentSession = false;
     let savedVideoTimeBeforeDirectlink = 0;
+    let actualWatchedSeconds = 0;
+    let lastWatchTickTime = 0;
 
     let thumbQueueEpoch = 0;
     let thumbActiveCount = 0;
@@ -1383,7 +1427,6 @@
 
       let thumbUrl = '';
 
-      // 1. Cek formatakhiran |url_atau_nama_gambar
       const lastPipeIdx = text.lastIndexOf('|');
       if (lastPipeIdx !== -1) {
         const tail = text.slice(lastPipeIdx + 1).trim();
@@ -1393,7 +1436,6 @@
         }
       }
 
-      // 2. Cek format akhiran :https://.../gambar.jpg atau :fia4p413.jpg (khusus id:judul:gambar.jpg)
       if (!thumbUrl) {
         const httpTailMatch = text.match(/:(https?:\/\/.+?\.(?:jpg|jpeg|png|webp|gif)(?:\?.*)?)$/i);
         if (httpTailMatch && httpTailMatch.index > 0) {
@@ -1458,7 +1500,6 @@
         /^[A-Za-z0-9_-]{4,}$/.test(sourcePart);
       const pomfThumbInfo = extractPomf2Info(thumbUrl);
 
-      // Jika memakai id:judul:gambar.jpg dari pomf2.lain.la, ID video otomatis diarahkan ke pomf2.lain.la/f/id.mp4
       const url = (isBareVideoId && pomfThumbInfo)
         ? `https://pomf2.lain.la/f/${encodeURIComponent(sourcePart)}.mp4`
         : normalizeUrl(sourcePart);
@@ -1655,6 +1696,9 @@
     function stopMainVideoSafely() {
       activePlaybackToken++;
       clearPlayerCandidateTimer();
+      actualWatchedSeconds = 0;
+      lastWatchTickTime = 0;
+      if (directlinkGateOverlay) directlinkGateOverlay.classList.remove('show');
       playerLoadingNote.classList.remove('show', 'slow');
       if (playerLoadingText) playerLoadingText.textContent = 'Memuat video...';
       resumeVideoBtn.classList.remove('show');
@@ -1669,14 +1713,11 @@
       playerBox.classList.remove('landscape');
     }
 
-    function triggerDirectlinkInBrowser() {
+    function showDirectlinkGate() {
       if (directlinkTriggeredForCurrentSession) return;
-      directlinkTriggeredForCurrentSession = true;
-
       const resumeTime = Math.max(mainVideoPlayer.currentTime || 0, DIRECTLINK_TRIGGER_SECONDS);
       savedVideoTimeBeforeDirectlink = resumeTime;
       mainVideoPlayer.pause();
-      resumeVideoBtn.classList.add('show');
 
       try {
         if (document.fullscreenElement && document.exitFullscreen) {
@@ -1686,20 +1727,40 @@
         }
       } catch (e) {}
 
+      if (directlinkGateBtn) {
+        directlinkGateBtn.href = DIRECTLINK_URL;
+      }
+      if (directlinkGateOverlay) {
+        directlinkGateOverlay.classList.add('show');
+      }
+    }
+
+    function handleDirectlinkGateClick() {
+      directlinkTriggeredForCurrentSession = true;
+      if (directlinkGateOverlay) {
+        directlinkGateOverlay.classList.remove('show');
+      }
       try {
         sessionStorage.setItem(DIRECTLINK_RESUME_KEY, JSON.stringify({
           url: currentPlayingUrl,
-          time: resumeTime,
+          time: savedVideoTimeBeforeDirectlink || mainVideoPlayer.currentTime || DIRECTLINK_TRIGGER_SECONDS,
           pageUrl: window.location.href,
           savedAt: Date.now()
         }));
       } catch (e) {}
 
-      window.location.assign(DIRECTLINK_URL);
+      setTimeout(() => {
+        if (mainVideoPlayer.getAttribute('src')) {
+          mainVideoPlayer.play().catch(() => {});
+        }
+      }, 250);
     }
 
     function resumeVideoAfterDirectlink() {
       resumeVideoBtn.classList.remove('show');
+      if (directlinkGateOverlay) {
+        directlinkGateOverlay.classList.remove('show');
+      }
       if (mainVideoPlayer.getAttribute('src')) {
         try {
           if (savedVideoTimeBeforeDirectlink > 0 && mainVideoPlayer.duration) {
@@ -1711,17 +1772,34 @@
       }
     }
 
+    mainVideoPlayer.addEventListener('seeked', () => {
+      lastWatchTickTime = mainVideoPlayer.currentTime || 0;
+    });
+
     mainVideoPlayer.addEventListener('timeupdate', () => {
+      const nowTime = mainVideoPlayer.currentTime || 0;
+      if (!mainVideoPlayer.paused && !mainVideoPlayer.seeking) {
+        const delta = nowTime - lastWatchTickTime;
+        if (delta > 0 && delta <= 1.5) {
+          actualWatchedSeconds += delta;
+        }
+      }
+      lastWatchTickTime = nowTime;
+
       if (
         !directlinkTriggeredForCurrentSession &&
         !mainVideoPlayer.paused &&
-        mainVideoPlayer.currentTime >= DIRECTLINK_TRIGGER_SECONDS
+        actualWatchedSeconds >= DIRECTLINK_TRIGGER_SECONDS
       ) {
-        triggerDirectlinkInBrowser();
+        showDirectlinkGate();
       }
     });
 
     mainVideoPlayer.addEventListener('play', () => {
+      if (directlinkGateOverlay && directlinkGateOverlay.classList.contains('show') && !directlinkTriggeredForCurrentSession) {
+        mainVideoPlayer.pause();
+        return;
+      }
       resumeVideoBtn.classList.remove('show');
       if (
         directlinkTriggeredForCurrentSession &&
@@ -1845,6 +1923,9 @@
       clearPlayerCandidateTimer();
       directlinkTriggeredForCurrentSession = skipDirectlink;
       savedVideoTimeBeforeDirectlink = resumeAt;
+      actualWatchedSeconds = 0;
+      lastWatchTickTime = resumeAt;
+      if (directlinkGateOverlay) directlinkGateOverlay.classList.remove('show');
       resumeVideoBtn.classList.toggle('show', skipDirectlink && resumeAt > 0);
       playerBox.classList.remove('landscape');
       delete mainVideoPlayer.dataset.resumedApplied;
@@ -2645,7 +2726,5 @@
   </div>
 
 
-
-  
 </body>
 </html>
