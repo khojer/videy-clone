@@ -630,72 +630,6 @@
       box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
     }
 
-    .modal-thumb-picker-wrap {
-      display: none;
-      flex-direction: column;
-      gap: 10px;
-      padding: 12px;
-      background-color: #13161d;
-      border: 1px solid #262932;
-      border-radius: 8px;
-      max-height: 220px;
-      overflow-y: auto;
-    }
-
-    .modal-thumb-picker-wrap.show {
-      display: flex;
-    }
-
-    .modal-thumb-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      justify-content: space-between;
-      padding: 6px 0;
-      border-bottom: 1px solid #1f2430;
-    }
-
-    .modal-thumb-row:last-child {
-      border-bottom: none;
-    }
-
-    .modal-thumb-mini {
-      width: 56px;
-      height: 36px;
-      border-radius: 6px;
-      background-color: #0b0c10;
-      border: 1px solid #2a2e39;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 10.5px;
-      color: #9ca3af;
-      overflow: hidden;
-      flex-shrink: 0;
-    }
-
-    .modal-thumb-mini img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
-    }
-
-    .modal-thumb-label {
-      flex: 1;
-      font-size: 12.5px;
-      color: #e5e7eb;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .modal-thumb-actions {
-      display: flex;
-      gap: 6px;
-      flex-shrink: 0;
-    }
-
     .tabs {
       display: flex;
       justify-content: space-between;
@@ -993,13 +927,6 @@
           <div class="title">Masukkan ID atau URL video &amp; judul (satu per baris)</div>
           <div class="field-hint">Format: <code>oe8aNnzM1:Judul</code> atau <code>oe8aNnzM1:Judul:foto.jpg</code></div>
           <textarea id="cloneLinks" placeholder="oe8aNnzM1:Judul"></textarea>
-          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-            <button type="button" class="btn-secondary" onclick="toggleModalThumbPicker()">🖼️ Pilih Foto Sendiri (Opsional)</button>
-            <span class="field-hint">Jika tidak dipilih, thumbnail dibuat otomatis dari video.</span>
-          </div>
-          <div id="modalThumbPickerWrap" class="modal-thumb-picker-wrap">
-            <div id="modalThumbPickerList"></div>
-          </div>
         </div>
 
         <div class="field-group">
@@ -1036,8 +963,6 @@
     const videoTitleInput = document.getElementById('videoTitleInput');
     const titleSavedMsg = document.getElementById('titleSavedMsg');
     const cloneLinksEl = document.getElementById('cloneLinks');
-    const modalThumbPickerWrap = document.getElementById('modalThumbPickerWrap');
-    const modalThumbPickerList = document.getElementById('modalThumbPickerList');
     const modalFolderUrlInput = document.getElementById('modalFolderUrlInput');
     const modalCopyFolderBtn = document.getElementById('modalCopyFolderBtn');
     const modalFolderStatus = document.getElementById('modalFolderStatus');
@@ -1068,7 +993,6 @@
     let draftFolderId = '';
     let draftPublishedToServer = false;
     let clonedVideosData = [];
-    let modalCustomThumbs = {};
     let currentPlayingUrl = '';
     let currentPlayerShareUrl = '';
     let activePlaybackToken = 0;
@@ -1244,13 +1168,7 @@
         .split('\n')
         .map((line) => parseVideoEntry(line))
         .filter(Boolean)
-        .map((item, idx) => {
-          const customThumb = modalCustomThumbs[idx];
-          if (customThumb) {
-            return (parseVideoEntry({ url: item.url, title: item.title, thumbUrl: customThumb }) || item).stored;
-          }
-          return item.stored;
-        });
+        .map((item) => item.stored);
     }
 
     function ensureDraftFolderId() {
@@ -1380,7 +1298,6 @@
     function isImageFileOrUrl(val) {
       const s = String(val || '').trim();
       if (!s) return false;
-      if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(s)) return true;
       if (/^[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp|gif)$/i.test(s)) return true;
       if (/^https?:\/\/.+\.(jpg|jpeg|png|webp|gif)(\?.*)?$/i.test(s)) return true;
       return false;
@@ -1389,7 +1306,6 @@
     function normalizePomfThumbUrl(raw) {
       const s = String(raw || '').trim();
       if (!s) return '';
-      if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(s)) return s;
       if (/^https?:\/\//i.test(s)) return s;
       if (/^[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp|gif)$/i.test(s)) {
         return `https://pomf2.lain.la/f/${encodeURIComponent(s)}`;
@@ -1920,150 +1836,14 @@
       if (onDone) onDone();
     }
 
-    function compressImageFileToDataUrl(file) {
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
-        reader.onload = () => {
-          const img = new Image();
-          img.onerror = () => reject(new Error('File bukan gambar yang valid.'));
-          img.onload = () => {
-            try {
-              const maxW = 480;
-              const maxH = 320;
-              const scale = Math.min(maxW / img.width, maxH / img.height, 1);
-              const w = Math.max(1, Math.round(img.width * scale));
-              const h = Math.max(1, Math.round(img.height * scale));
-              const canvas = document.createElement('canvas');
-              canvas.width = w;
-              canvas.height = h;
-              const ctx = canvas.getContext('2d');
-              if (!ctx) {
-                reject(new Error('Canvas tidak tersedia.'));
-                return;
-              }
-              ctx.fillStyle = '#000000';
-              ctx.fillRect(0, 0, w, h);
-              ctx.drawImage(img, 0, 0, w, h);
-              resolve(canvas.toDataURL('image/jpeg', 0.72));
-            } catch (err) {
-              reject(err);
-            }
-          };
-          img.src = String(reader.result || '');
-        };
-        reader.readAsDataURL(file);
-      });
-    }
-
-    function toggleModalThumbPicker() {
-      if (!modalThumbPickerWrap) return;
-      const willShow = !modalThumbPickerWrap.classList.contains('show');
-      modalThumbPickerWrap.classList.toggle('show', willShow);
-      if (willShow) {
-        renderModalThumbPickerList();
-      }
-    }
-
-    function renderModalThumbPickerList() {
-      if (!modalThumbPickerList) return;
-      const entries = (cloneLinksEl ? cloneLinksEl.value : '')
-        .split('\n')
-        .map((line) => parseVideoEntry(line))
-        .filter(Boolean);
-
-      modalThumbPickerList.innerHTML = '';
-      if (entries.length === 0) {
-        const emptyNote = document.createElement('div');
-        emptyNote.className = 'field-hint';
-        emptyNote.textContent = 'Masukkan ID atau link video di kotak atas terlebih dahulu.';
-        modalThumbPickerList.appendChild(emptyNote);
-        return;
-      }
-
-      entries.forEach((entry, idx) => {
-        const row = document.createElement('div');
-        row.className = 'modal-thumb-row';
-
-        const preview = document.createElement('div');
-        preview.className = 'modal-thumb-mini';
-        const customSrc = modalCustomThumbs[idx] || entry.thumbUrl || '';
-        if (customSrc) {
-          const img = document.createElement('img');
-          img.src = customSrc;
-          img.alt = '';
-          img.setAttribute('referrerpolicy', 'no-referrer');
-          preview.appendChild(img);
-        } else {
-          preview.textContent = 'Auto';
-        }
-
-        const label = document.createElement('div');
-        label.className = 'modal-thumb-label';
-        label.textContent = entry.title ? `${idx + 1}. ${entry.title}` : `Video ${idx + 1}`;
-
-        const actions = document.createElement('div');
-        actions.className = 'modal-thumb-actions';
-
-        const fileId = `modalThumbFile_${idx}`;
-        const fileInput = document.createElement('input');
-        fileInput.type = 'file';
-        fileInput.id = fileId;
-        fileInput.accept = 'image/*';
-        fileInput.style.display = 'none';
-        fileInput.addEventListener('change', async (e) => {
-          const file = e.target.files && e.target.files[0];
-          if (!file) return;
-          errorMsg.style.display = 'none';
-          try {
-            const dataUrl = await compressImageFileToDataUrl(file);
-            modalCustomThumbs[idx] = dataUrl;
-            renderModalThumbPickerList();
-          } catch (err) {
-            errorMsg.textContent = 'Gagal memproses foto. Pilih file gambar JPG/PNG/WebP lain.';
-            errorMsg.style.display = 'block';
-          }
-        });
-
-        const pickLabel = document.createElement('label');
-        pickLabel.htmlFor = fileId;
-        pickLabel.className = 'btn-secondary';
-        pickLabel.style.cursor = 'pointer';
-        pickLabel.textContent = 'Pilih Foto';
-
-        actions.appendChild(fileInput);
-        actions.appendChild(pickLabel);
-
-        if (modalCustomThumbs[idx]) {
-          const resetBtn = document.createElement('button');
-          resetBtn.type = 'button';
-          resetBtn.className = 'btn-secondary';
-          resetBtn.textContent = 'Reset';
-          resetBtn.onclick = () => {
-            delete modalCustomThumbs[idx];
-            renderModalThumbPickerList();
-          };
-          actions.appendChild(resetBtn);
-        }
-
-        row.appendChild(preview);
-        row.appendChild(label);
-        row.appendChild(actions);
-        modalThumbPickerList.appendChild(row);
-      });
-    }
-
     async function openModal() {
       if (draftPublishedToServer || !draftFolderId || isFolderIdUsed(draftFolderId)) {
         draftFolderId = '';
         draftTitle = '';
         draftPublishedToServer = false;
-        modalCustomThumbs = {};
         if (videoTitleInput) videoTitleInput.value = '';
         if (cloneLinksEl) cloneLinksEl.value = '';
         if (titleSavedMsg) titleSavedMsg.style.display = 'none';
-        if (modalThumbPickerWrap) modalThumbPickerWrap.classList.remove('show');
-        if (modalThumbPickerList) modalThumbPickerList.innerHTML = '';
       }
 
       const id = ensureDraftFolderId();
@@ -2111,9 +1891,6 @@
 
     cloneLinksEl.addEventListener('input', () => {
       ensureDraftFolderId();
-      if (modalThumbPickerWrap && modalThumbPickerWrap.classList.contains('show')) {
-        renderModalThumbPickerList();
-      }
     });
 
     function openVideoInPlayer(videoUrl, options = {}) {
@@ -2666,18 +2443,7 @@
       const parsedEntries = cloneLinksEl.value
         .split('\n')
         .map((line) => parseVideoEntry(line))
-        .filter(Boolean)
-        .map((entry, idx) => {
-          const customThumb = modalCustomThumbs[idx];
-          if (customThumb) {
-            return parseVideoEntry({
-              url: entry.url,
-              title: entry.title,
-              thumbUrl: customThumb
-            }) || entry;
-          }
-          return entry;
-        });
+        .filter(Boolean);
 
       if (parsedEntries.length === 0) {
         errorMsg.textContent = 'Masukkan minimal satu ID atau link video terlebih dahulu.';
@@ -2716,12 +2482,9 @@
       draftFolderId = '';
       draftTitle = '';
       draftPublishedToServer = false;
-      modalCustomThumbs = {};
       if (videoTitleInput) videoTitleInput.value = '';
       if (cloneLinksEl) cloneLinksEl.value = '';
       if (titleSavedMsg) titleSavedMsg.style.display = 'none';
-      if (modalThumbPickerWrap) modalThumbPickerWrap.classList.remove('show');
-      if (modalThumbPickerList) modalThumbPickerList.innerHTML = '';
 
       cloneSubmitBtn.disabled = false;
       cloneSubmitBtn.textContent = 'Clone Video';
