@@ -265,6 +265,29 @@
       pointer-events: none;
     }
 
+    .thumb-edit-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      z-index: 4;
+      background: rgba(17, 18, 22, 0.78);
+      color: #f3f4f6;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 9999px;
+      padding: 4px 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(4px);
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .thumb-edit-btn:hover {
+      background: #ff5588;
+      border-color: #ff5588;
+      color: #ffffff;
+    }
+
     .video-card:hover .thumb-box {
       border-color: #ff4f8b;
       transform: translateY(-2px);
@@ -601,7 +624,7 @@
       }
     }
 
-    /* Modal Clone Video */
+    /* Modal Clone Video & Edit Thumbnail */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -624,9 +647,57 @@
       border-radius: 12px;
       width: 100%;
       max-width: 720px;
+      max-height: 92vh;
+      overflow-y: auto;
       color: #f3f4f6;
       box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+    }
+
+    .edit-thumb-card {
+      max-width: 480px;
+    }
+
+    .edit-thumb-preview {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      background-color: #0b0c10;
+      border: 1px dashed #353c4f;
+      border-radius: 8px;
       overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #9ca3af;
+      font-size: 12.5px;
+      text-align: center;
+      padding: 10px;
+    }
+
+    .edit-thumb-preview img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    .file-upload-label {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background-color: #252a37;
+      color: #f3f4f6;
+      border: 1px solid #353c4f;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+    }
+
+    .file-upload-label:hover {
+      background-color: #32394a;
     }
 
     .tabs {
@@ -778,6 +849,8 @@
       display: flex;
       justify-content: flex-end;
       align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
       margin-top: 4px;
     }
 
@@ -922,7 +995,7 @@
 
         <div class="field-group">
           <div class="title">Masukkan ID atau URL video &amp; judul (satu per baris)</div>
-          <div class="field-hint">Format: <code>oe8aNnzM1:Judul</code></div>
+          <div class="field-hint">Format: <code>oe8aNnzM1:Judul</code> atau <code>oe8aNnzM1:Judul:foto.jpg</code> (bisa juga edit foto langsung di kartu video setelah disimpan)</div>
           <textarea id="cloneLinks" placeholder="oe8aNnzM1:Judul"></textarea>
         </div>
 
@@ -940,6 +1013,50 @@
 
         <div class="footer-bar">
           <button id="cloneSubmitBtn" class="btn-primary" type="button" onclick="handleClone()">Clone Video</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="editThumbModal" class="modal-backdrop" onclick="backdropCloseEditThumb(event)">
+    <div class="card edit-thumb-card">
+      <div class="tabs">
+        <button class="tab-btn active" type="button">Edit Thumbnail &amp; Judul</button>
+        <button class="close-btn" type="button" onclick="closeEditThumbModal()" title="Tutup">×</button>
+      </div>
+
+      <div class="content">
+        <div id="editThumbPreview" class="edit-thumb-preview">
+          Thumbnail otomatis dari video
+        </div>
+
+        <div class="field-group">
+          <div class="title">Judul video</div>
+          <input type="text" id="editThumbTitleInput" placeholder="Masukkan judul video (opsional)" />
+        </div>
+
+        <div class="field-group">
+          <div class="title">Pilih foto dari perangkat</div>
+          <label class="file-upload-label" for="editThumbFileInput">
+            <span>🖼️ Pilih Foto Sendiri (JPG / PNG / WebP)</span>
+          </label>
+          <input type="file" id="editThumbFileInput" accept="image/*" style="display: none;" />
+          <div class="field-hint">Foto otomatis dikompres agar ringan dan tidak membuat video player delay.</div>
+        </div>
+
+        <div class="field-group">
+          <div class="title">Atau masukkan URL / nama file foto</div>
+          <input type="text" id="editThumbUrlInput" placeholder="https://.../foto.jpg atau namafile.jpg" />
+        </div>
+
+        <div id="editThumbError" class="error-msg"></div>
+
+        <div class="footer-bar" style="justify-content: space-between;">
+          <button type="button" class="btn-secondary" onclick="resetEditThumbToAuto()">Reset Otomatis</button>
+          <div style="display: flex; gap: 8px;">
+            <button type="button" class="btn-secondary" onclick="closeEditThumbModal()">Batal</button>
+            <button id="editThumbSaveBtn" type="button" class="btn-primary" onclick="saveEditThumbModal()">Simpan</button>
+          </div>
         </div>
       </div>
     </div>
@@ -965,6 +1082,13 @@
     const modalFolderStatus = document.getElementById('modalFolderStatus');
     const cloneSubmitBtn = document.getElementById('cloneSubmitBtn');
     const errorMsg = document.getElementById('errorMsg');
+    const editThumbModal = document.getElementById('editThumbModal');
+    const editThumbPreview = document.getElementById('editThumbPreview');
+    const editThumbTitleInput = document.getElementById('editThumbTitleInput');
+    const editThumbFileInput = document.getElementById('editThumbFileInput');
+    const editThumbUrlInput = document.getElementById('editThumbUrlInput');
+    const editThumbError = document.getElementById('editThumbError');
+    const editThumbSaveBtn = document.getElementById('editThumbSaveBtn');
     const heroSection = document.getElementById('heroSection');
     const showcaseSection = document.getElementById('showcaseSection');
     const showcaseEmpty = document.getElementById('showcaseEmpty');
@@ -990,6 +1114,8 @@
     let draftFolderId = '';
     let draftPublishedToServer = false;
     let clonedVideosData = [];
+    let editThumbIndex = -1;
+    let editThumbPendingDataUrl = '';
     let currentPlayingUrl = '';
     let currentPlayerShareUrl = '';
     let activePlaybackToken = 0;
@@ -1016,11 +1142,9 @@
         try {
           v.pause();
           v.preload = 'none';
-          if (v.classList.contains('thumb-media-pomf')) {
-            v.removeAttribute('src');
-            v.load();
-            v.remove();
-          }
+          v.removeAttribute('src');
+          v.load();
+          v.remove();
         } catch (e) {}
       });
     }
@@ -1297,6 +1421,7 @@
     function isImageFileOrUrl(val) {
       const s = String(val || '').trim();
       if (!s) return false;
+      if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(s)) return true;
       if (/^[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp|gif)$/i.test(s)) return true;
       if (/^https?:\/\/.+\.(jpg|jpeg|png|webp|gif)(\?.*)?$/i.test(s)) return true;
       return false;
@@ -1305,6 +1430,7 @@
     function normalizePomfThumbUrl(raw) {
       const s = String(raw || '').trim();
       if (!s) return '';
+      if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(s)) return s;
       if (/^https?:\/\//i.test(s)) return s;
       if (/^[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp|gif)$/i.test(s)) {
         return `https://pomf2.lain.la/f/${encodeURIComponent(s)}`;
@@ -1644,7 +1770,7 @@
       setViewMode('folder');
 
       videoGrid.innerHTML = '';
-      parsedItems.forEach((item) => appendVideoCardToGrid(item));
+      parsedItems.forEach((item, index) => appendVideoCardToGrid(item, index));
       showcaseCount.textContent = `(${parsedItems.length} items)`;
       showcaseEmpty.classList.toggle('show', parsedItems.length === 0);
 
@@ -1894,6 +2020,8 @@
 
     function openVideoInPlayer(videoUrl, options = {}) {
       if (!videoUrl) return;
+      resetThumbQueue();
+
       const cleanUrl = normalizeUrl(videoUrl);
       const token = ++activePlaybackToken;
       const skipDirectlink = Boolean(options && options.skipDirectlink);
@@ -2085,16 +2213,21 @@
           vid.setAttribute('muted', '');
           vid.setAttribute('playsinline', '');
           vid.setAttribute('webkit-playsinline', '');
-          vid.preload = 'auto';
+          vid.preload = 'metadata';
           vid.setAttribute('referrerpolicy', 'no-referrer');
           thumbBox.insertBefore(vid, overlay);
 
           let finished = false;
           let captureStarted = false;
+          let upgradeTimer = null;
           let loadTimeout = null;
           let fallbackTimer = null;
 
           const clearTimers = () => {
+            if (upgradeTimer) {
+              clearTimeout(upgradeTimer);
+              upgradeTimer = null;
+            }
             if (loadTimeout) {
               clearTimeout(loadTimeout);
               loadTimeout = null;
@@ -2108,6 +2241,8 @@
           const stopAndRemoveVideo = () => {
             vid.onloadedmetadata = null;
             vid.onloadeddata = null;
+            vid.onseeked = null;
+            vid.oncanplay = null;
             vid.onerror = null;
             try {
               vid.pause();
@@ -2145,29 +2280,12 @@
             }
           };
 
-          const keepVideoPausedInsteadOfDelete = () => {
-            if (finished) return;
-            finished = true;
-            clearTimers();
-            try {
-              vid.pause();
-              vid.preload = 'metadata';
-            } catch (e) {}
-            thumbBox.classList.remove('is-loading');
-            release();
-          };
-
           const finishWithCanvas = () => {
             if (finished) return;
             finished = true;
             clearTimers();
-            try { vid.pause(); } catch (e) {}
-            const ok = drawFrameToCanvas();
-            if (ok) {
-              stopAndRemoveVideo();
-            } else {
-              try { vid.preload = 'metadata'; } catch (e) {}
-            }
+            drawFrameToCanvas();
+            stopAndRemoveVideo();
             thumbBox.classList.remove('is-loading');
             release();
           };
@@ -2187,8 +2305,16 @@
             captureStarted = true;
             clearTimers();
 
+            if (drawFrameToCanvas()) {
+              finished = true;
+              stopAndRemoveVideo();
+              thumbBox.classList.remove('is-loading');
+              release();
+              return;
+            }
+
             if (typeof vid.requestVideoFrameCallback === 'function') {
-              fallbackTimer = setTimeout(keepVideoPausedInsteadOfDelete, 600);
+              fallbackTimer = setTimeout(finishWithCanvas, 500);
               try {
                 vid.requestVideoFrameCallback(() => {
                   if (!finished && epoch === thumbQueueEpoch) {
@@ -2199,52 +2325,49 @@
               try {
                 const p = vid.play();
                 if (p && typeof p.catch === 'function') {
-                  p.catch(keepVideoPausedInsteadOfDelete);
+                  p.catch(finishWithCanvas);
                 }
               } catch (e) {
-                keepVideoPausedInsteadOfDelete();
+                finishWithCanvas();
               }
               return;
             }
 
+            setTimeout(finishWithCanvas, 60);
+          };
+
+          vid.onloadedmetadata = () => {
             try {
-              const p = vid.play();
-              if (p && typeof p.then === 'function') {
-                p.then(() => {
-                  setTimeout(keepVideoPausedInsteadOfDelete, 80);
-                }).catch(keepVideoPausedInsteadOfDelete);
-              } else {
-                setTimeout(keepVideoPausedInsteadOfDelete, 80);
+              if (isFinite(vid.duration) && vid.duration > 0.5) {
+                vid.currentTime = 0.5;
               }
-            } catch (e) {
-              keepVideoPausedInsteadOfDelete();
-            }
+            } catch (e) {}
           };
 
           vid.onloadeddata = handleFirstFrame;
+          vid.onseeked = handleFirstFrame;
+          vid.oncanplay = handleFirstFrame;
           vid.onerror = failCapture;
+
+          upgradeTimer = setTimeout(() => {
+            if (!finished && !captureStarted && vid.isConnected && vid.readyState < 2) {
+              try {
+                vid.preload = 'auto';
+              } catch (e) {}
+            }
+          }, 2200);
 
           loadTimeout = setTimeout(() => {
             if (!finished) {
               if (vid.readyState >= 2 && vid.videoWidth > 0) {
-                keepVideoPausedInsteadOfDelete();
-              } else if (vid.readyState >= 1) {
-                loadTimeout = setTimeout(() => {
-                  if (!finished) {
-                    if (vid.readyState >= 2 && vid.videoWidth > 0) {
-                      keepVideoPausedInsteadOfDelete();
-                    } else {
-                      failCapture();
-                    }
-                  }
-                }, 12000);
+                finishWithCanvas();
               } else {
                 failCapture();
               }
             }
-          }, 12000);
+          }, 8000);
 
-          vid.src = pomfUrl;
+          vid.src = pomfUrl.includes('#') ? pomfUrl : `${pomfUrl}#t=0.5`;
           vid.load();
         }, false);
       };
@@ -2259,10 +2382,10 @@
               observer.disconnect();
               scheduleTask();
             }
-          }, { rootMargin: '400px' });
+          }, { rootMargin: '250px' });
           requestAnimationFrame(() => observer.observe(thumbBox));
         }
-      }, 350);
+      }, 200);
     }
 
     function attachVideyThumbnail(thumbBox, overlay, streamCandidates) {
@@ -2408,12 +2531,13 @@
       }
     }
 
-    function appendVideoCardToGrid(item) {
+    function buildVideoCardElement(item, index) {
       const entry = parseVideoEntry(item);
-      if (!entry) return;
+      if (!entry) return null;
 
       const card = document.createElement('div');
       card.className = 'video-card';
+      card.dataset.cardIndex = String(index);
       card.addEventListener('click', (e) => {
         e.preventDefault();
         openVideoInPlayer(entry.url);
@@ -2424,8 +2548,18 @@
           <div class="play-circle">
             <div class="play-triangle"></div>
           </div>
+          <button type="button" class="thumb-edit-btn" title="Edit Foto Thumbnail & Judul">✎ Edit</button>
         </div>
       `;
+
+      const editBtn = card.querySelector('.thumb-edit-btn');
+      if (editBtn) {
+        editBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openEditThumbModal(index);
+        });
+      }
 
       const thumbBox = card.querySelector('.thumb-box');
       attachAutoThumbnail(thumbBox, entry.url, entry.thumbUrl || '');
@@ -2437,7 +2571,223 @@
         card.appendChild(titleEl);
       }
 
-      videoGrid.appendChild(card);
+      return card;
+    }
+
+    function appendVideoCardToGrid(item, index) {
+      const card = buildVideoCardElement(item, index);
+      if (card) {
+        videoGrid.appendChild(card);
+      }
+    }
+
+    function updateEditThumbPreview(srcUrl) {
+      if (!editThumbPreview) return;
+      if (srcUrl) {
+        editThumbPreview.innerHTML = '';
+        const img = document.createElement('img');
+        img.src = srcUrl;
+        img.alt = 'Preview Thumbnail';
+        img.setAttribute('referrerpolicy', 'no-referrer');
+        img.onerror = () => {
+          editThumbPreview.textContent = 'Gambar gagal dimuat. Periksa URL atau pilih foto lain.';
+        };
+        editThumbPreview.appendChild(img);
+      } else {
+        editThumbPreview.textContent = 'Thumbnail otomatis dari video';
+      }
+    }
+
+    function compressImageFileToDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('File bukan gambar yang valid.'));
+          img.onload = () => {
+            try {
+              const maxW = 480;
+              const maxH = 320;
+              const scale = Math.min(maxW / img.width, maxH / img.height, 1);
+              const w = Math.max(1, Math.round(img.width * scale));
+              const h = Math.max(1, Math.round(img.height * scale));
+              const canvas = document.createElement('canvas');
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext('2d');
+              if (!ctx) {
+                reject(new Error('Canvas tidak tersedia.'));
+                return;
+              }
+              ctx.fillStyle = '#000000';
+              ctx.fillRect(0, 0, w, h);
+              ctx.drawImage(img, 0, 0, w, h);
+              resolve(canvas.toDataURL('image/jpeg', 0.72));
+            } catch (err) {
+              reject(err);
+            }
+          };
+          img.src = String(reader.result || '');
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function openEditThumbModal(index) {
+      const rawItem = clonedVideosData[index];
+      const entry = parseVideoEntry(rawItem);
+      if (!entry) return;
+
+      editThumbIndex = index;
+      editThumbPendingDataUrl = '';
+      if (editThumbFileInput) editThumbFileInput.value = '';
+      if (editThumbError) editThumbError.style.display = 'none';
+
+      if (editThumbTitleInput) editThumbTitleInput.value = entry.title || '';
+
+      if (entry.thumbUrl && /^data:image\//i.test(entry.thumbUrl)) {
+        editThumbPendingDataUrl = entry.thumbUrl;
+        if (editThumbUrlInput) editThumbUrlInput.value = '';
+        updateEditThumbPreview(entry.thumbUrl);
+      } else {
+        if (editThumbUrlInput) editThumbUrlInput.value = entry.thumbUrl || '';
+        updateEditThumbPreview(entry.thumbUrl || '');
+      }
+
+      if (editThumbModal) editThumbModal.classList.add('show');
+    }
+
+    function closeEditThumbModal() {
+      if (editThumbModal) editThumbModal.classList.remove('show');
+      if (editThumbError) editThumbError.style.display = 'none';
+      editThumbIndex = -1;
+      editThumbPendingDataUrl = '';
+    }
+
+    function backdropCloseEditThumb(event) {
+      if (event.target === editThumbModal) closeEditThumbModal();
+    }
+
+    function resetEditThumbToAuto() {
+      editThumbPendingDataUrl = '';
+      if (editThumbFileInput) editThumbFileInput.value = '';
+      if (editThumbUrlInput) editThumbUrlInput.value = '';
+      if (editThumbError) editThumbError.style.display = 'none';
+      updateEditThumbPreview('');
+    }
+
+    if (editThumbFileInput) {
+      editThumbFileInput.addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        if (editThumbError) editThumbError.style.display = 'none';
+        try {
+          const dataUrl = await compressImageFileToDataUrl(file);
+          editThumbPendingDataUrl = dataUrl;
+          if (editThumbUrlInput) editThumbUrlInput.value = '';
+          updateEditThumbPreview(dataUrl);
+        } catch (err) {
+          if (editThumbError) {
+            editThumbError.textContent = 'Gagal memproses foto. Coba pilih file gambar JPG/PNG/WebP lain.';
+            editThumbError.style.display = 'block';
+          }
+        }
+      });
+    }
+
+    if (editThumbUrlInput) {
+      editThumbUrlInput.addEventListener('input', () => {
+        const raw = editThumbUrlInput.value.trim();
+        editThumbPendingDataUrl = '';
+        if (!raw) {
+          updateEditThumbPreview('');
+          return;
+        }
+        const normalized = normalizePomfThumbUrl(raw);
+        if (normalized) {
+          updateEditThumbPreview(normalized);
+        }
+      });
+    }
+
+    async function saveEditThumbModal() {
+      if (editThumbIndex < 0 || editThumbIndex >= clonedVideosData.length) {
+        closeEditThumbModal();
+        return;
+      }
+
+      const existing = parseVideoEntry(clonedVideosData[editThumbIndex]);
+      if (!existing) {
+        closeEditThumbModal();
+        return;
+      }
+
+      const newTitle = editThumbTitleInput ? editThumbTitleInput.value.trim() : existing.title;
+      const rawUrlInput = editThumbUrlInput ? editThumbUrlInput.value.trim() : '';
+
+      let finalThumbUrl = '';
+      if (editThumbPendingDataUrl) {
+        finalThumbUrl = editThumbPendingDataUrl;
+      } else if (rawUrlInput) {
+        finalThumbUrl = normalizePomfThumbUrl(rawUrlInput);
+        if (!finalThumbUrl) {
+          if (editThumbError) {
+            editThumbError.textContent = 'URL/nama file foto tidak valid. Gunakan akhiran .jpg, .jpeg, .png, .webp, atau .gif.';
+            editThumbError.style.display = 'block';
+          }
+          return;
+        }
+      }
+
+      const updatedEntry = parseVideoEntry({
+        url: existing.url,
+        title: newTitle,
+        thumbUrl: finalThumbUrl
+      });
+      if (!updatedEntry) return;
+
+      if (editThumbSaveBtn) {
+        editThumbSaveBtn.disabled = true;
+        editThumbSaveBtn.textContent = 'Menyimpan...';
+      }
+
+      const targetIdx = editThumbIndex;
+      clonedVideosData[targetIdx] = updatedEntry.stored;
+
+      const folderPayload = {
+        id: viewingFolderId,
+        title: activeTitle || 'CLONED VIDEOS',
+        videos: clonedVideosData.slice()
+      };
+
+      try {
+        localStorage.setItem(STORAGE_PREFIX + viewingFolderId, JSON.stringify(folderPayload));
+      } catch (e) {}
+
+      if (PUBLIC_FOLDER_API && !isRestrictedProtocol() && viewingFolderId) {
+        try {
+          await fetchWithTimeout(PUBLIC_FOLDER_API, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(folderPayload)
+          });
+        } catch (e) {}
+      }
+
+      const oldCard = videoGrid.querySelector(`.video-card[data-card-index="${targetIdx}"]`);
+      const newCard = buildVideoCardElement(updatedEntry, targetIdx);
+      if (oldCard && newCard) {
+        oldCard.replaceWith(newCard);
+      } else {
+        renderFolderView(folderPayload.title, viewingFolderId, clonedVideosData, false);
+      }
+
+      if (editThumbSaveBtn) {
+        editThumbSaveBtn.disabled = false;
+        editThumbSaveBtn.textContent = 'Simpan';
+      }
+      closeEditThumbModal();
     }
 
     async function handleClone() {
@@ -2666,6 +3016,7 @@
         const guardKey = 'videy_reloaded_sig';
         if (sessionStorage.getItem(guardKey) === sigKey) return;
         if (modal && modal.classList.contains('show')) return;
+        if (editThumbModal && editThumbModal.classList.contains('show')) return;
         if (mainVideoPlayer && !mainVideoPlayer.paused && mainVideoPlayer.currentTime > 2) return;
 
         sessionStorage.setItem(guardKey, sigKey);
